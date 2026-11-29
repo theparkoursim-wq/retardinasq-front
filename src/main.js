@@ -8,245 +8,274 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import Lenis from 'lenis';
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+const isSmallScreen = window.matchMedia('(max-width: 767px)').matches;
+
+// Con bloom, más de 1.5 de pixel ratio cuesta mucho y casi no se nota.
+const MAX_PIXEL_RATIO = isSmallScreen ? 1.25 : 1.5;
+const pixelRatio = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 
 /* =========================================================
-   0. LOADER — pantalla de carga inicial mientras cargan los .glb
+   Utilidades: escenas 3D que solo dibujan cuando se ven
    ========================================================= */
-const RESOURCES_TOTAL = 2; // tardígrado del Hero + globo del Mapa
+
+// Un único bucle de animación para toda la página. Cada escena se registra
+// y solo se dibuja cuando está en pantalla y la pestaña está activa: así el
+// globo no consume GPU mientras el usuario está en el hero, y viceversa.
+const frameCallbacks = new Set();
+function onFrame(cb) {
+  frameCallbacks.add(cb);
+  return () => frameCallbacks.delete(cb);
+}
+
+function startMainLoop(lenis) {
+  function loop(time) {
+    if (lenis) lenis.raf(time);
+    if (!document.hidden) frameCallbacks.forEach((cb) => cb(time));
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+function observeVisibility(el, onChange, rootMargin = '0px') {
+  if (!('IntersectionObserver' in window)) {
+    onChange(true);
+    return;
+  }
+  new IntersectionObserver(([entry]) => onChange(entry.isIntersecting), { rootMargin }).observe(el);
+}
+
+// Agrupa los resize en un solo frame en vez de recalcular en cada evento.
+function onResize(cb) {
+  let queued = false;
+  window.addEventListener('resize', () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      cb();
+    });
+  });
+}
+
+/* =========================================================
+   0. LOADER — solo espera al tardígrado del hero
+   ========================================================= */
 const LOADER_MIN_VISIBLE_MS = 500;
 const LOADER_SAFETY_TIMEOUT_MS = 6000;
 
-let resourcesLoaded = 0;
 let loaderShownAt = 0;
 let loaderHidden = false;
+const loaderListeners = [];
 
 function initLoader() {
   loaderShownAt = performance.now();
-  setTimeout(hideLoader, LOADER_SAFETY_TIMEOUT_MS); // nunca deja al usuario atrapado en la pantalla de carga
+  setTimeout(hideLoader, LOADER_SAFETY_TIMEOUT_MS); // nunca deja al usuario atrapado
 }
 
-function updateLoaderProgress() {
-  const pct = Math.round((resourcesLoaded / RESOURCES_TOTAL) * 100);
+function updateLoaderProgress(ratio) {
+  const pct = Math.round(clamp(ratio, 0, 1) * 100);
   const bar = document.getElementById('loader-bar-fill');
   const status = document.getElementById('loader-status');
-  if (bar) bar.style.width = `${pct}%`;
-  if (status) {
-    status.textContent = pct >= 100 ? 'Listo.' : `Cargando organismos 3D… ${pct}%`;
-  }
-}
-
-function markResourceLoaded() {
-  resourcesLoaded = Math.min(resourcesLoaded + 1, RESOURCES_TOTAL);
-  updateLoaderProgress();
-  if (resourcesLoaded >= RESOURCES_TOTAL) hideLoader();
+  if (bar) bar.style.transform = `scaleX(${pct / 100})`;
+  if (status) status.textContent = pct >= 100 ? 'Listo.' : `Cargando organismos 3D… ${pct}%`;
 }
 
 function hideLoader() {
   if (loaderHidden) return;
   loaderHidden = true;
   const loader = document.getElementById('loader');
-  if (!loader) return;
 
   const elapsed = performance.now() - loaderShownAt;
   const wait = Math.max(LOADER_MIN_VISIBLE_MS - elapsed, 0);
 
   setTimeout(() => {
+    document.documentElement.classList.add('is-loaded');
+    loaderListeners.forEach((cb) => cb());
+    if (!loader) return;
     loader.classList.add('is-hidden');
     loader.setAttribute('aria-hidden', 'true');
-    setTimeout(() => loader.remove(), 500);
+    setTimeout(() => loader.remove(), 700);
   }, wait);
 }
 
+function onPageReady(cb) {
+  if (loaderHidden && document.documentElement.classList.contains('is-loaded')) cb();
+  else loaderListeners.push(cb);
+}
+
 /* =========================================================
-   1. HERO 3D SCENE — tardígrado con órbita interactiva + bloom
+   1. HERO 3D — tardígrado con órbita interactiva + bloom
    ========================================================= */
 function initHeroScene() {
   const canvas = document.getElementById('tardigrade-canvas');
   const heroSection = document.getElementById('top');
+  if (!canvas || !heroSection) return;
 
   const scene = new THREE.Scene();
-
-  const camera = new THREE.PerspectiveCamera(
-    45,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    100
-  );
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
   camera.position.set(0, 0.4, 6.5);
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: false, // el bloom ya suaviza los bordes; ahorra mucho en pantallas grandes
     alpha: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(0x000000, 0);
 
-  // --- lighting: cool base fill + neon green key light ---
   scene.add(new THREE.AmbientLight(0x223322, 1.1));
-
   const keyLight = new THREE.PointLight(0x3bff8c, 18, 20, 2);
   keyLight.position.set(2.5, 2, 3);
   scene.add(keyLight);
-
   const rimLight = new THREE.PointLight(0x0f5132, 10, 20, 2);
   rimLight.position.set(-3, -1.5, -2);
   scene.add(rimLight);
 
-  // --- subject group (holds either the loaded .glb or the fallback mesh) ---
-  // "orbitRig" is what actually reacts to the cursor; "subject" keeps the
-  // gentle idle bob so the two motions never fight each other.
+  // "orbitRig" reacciona al cursor; "subject" lleva el balanceo en reposo,
+  // así los dos movimientos nunca se pelean.
   const orbitRig = new THREE.Group();
   const subject = new THREE.Group();
   orbitRig.add(subject);
   scene.add(orbitRig);
 
-  const loader = new GLTFLoader();
-  loader.load(
+  // entrada: el modelo crece suavemente desde 0 en cuanto aparece
+  let introStart = null;
+  let modelReady = false;
+  let pageReady = false;
+  const INTRO_MS = 1400;
+  // la entrada arranca cuando hay modelo Y ya se fue la pantalla de carga
+  const tryStartIntro = () => {
+    if (modelReady && pageReady && introStart === null) introStart = performance.now();
+  };
+
+  new GLTFLoader().load(
     '/models/tardigrade.glb',
     (gltf) => {
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      box.getSize(size);
+      const size = box.getSize(new THREE.Vector3());
       const scale = 3.2 / Math.max(size.x, size.y, size.z);
       model.scale.setScalar(scale);
-
-      const center = new THREE.Vector3();
-      box.getCenter(center);
-      model.position.sub(center.multiplyScalar(scale));
-
+      model.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(scale));
       model.traverse((child) => {
-        if (child.isMesh && child.material) {
-          child.material.envMapIntensity = 1.2;
-        }
+        if (child.isMesh && child.material) child.material.envMapIntensity = 1.2;
       });
-
       subject.add(model);
-      markResourceLoaded();
+      modelReady = true;
+      tryStartIntro();
+      updateLoaderProgress(1);
+      hideLoader();
     },
-    undefined,
+    (e) => {
+      if (e.lengthComputable) updateLoaderProgress((e.loaded / e.total) * 0.98);
+    },
     () => {
-      // Fallback: no .glb present yet at /public/models/tardigrade.glb —
-      // render an abstract procedural stand-in so the hero never breaks.
       subject.add(buildFallbackCreature());
-      markResourceLoaded();
+      modelReady = true;
+      tryStartIntro();
+      updateLoaderProgress(1);
+      hideLoader();
     }
   );
+  onPageReady(() => { pageReady = true; tryStartIntro(); });
 
-  // --- floating particulate field for depth ---
   const particles = buildParticleField();
   scene.add(particles);
 
-  // --- postprocessing: bloom for the neon glow ---
   const composer = new EffectComposer(renderer);
+  composer.setPixelRatio(pixelRatio());
   composer.addPass(new RenderPass(scene, camera));
-
+  // el bloom se calcula a media resolución: idéntico a la vista, 4x más barato
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.9,   // strength
-    0.6,   // radius
-    0.15   // threshold
+    new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.9, 0.6, 0.15
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
-  // --- cursor-driven orbit target (damped, so the motion stays fluid) ---
   const pointerTarget = { x: 0, y: 0 };
   const pointerCurrent = { x: 0, y: 0 };
+  window.addEventListener('pointermove', (e) => {
+    pointerTarget.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointerTarget.y = (e.clientY / window.innerHeight) * 2 - 1;
+  }, { passive: true });
+  heroSection.addEventListener('pointerleave', () => {
+    pointerTarget.x = 0;
+    pointerTarget.y = 0;
+  }, { passive: true });
 
-  function updatePointerFromEvent(clientX, clientY) {
-    // normalized against the viewport so the orbit still feels natural
-    // even though the pointer can move outside the hero section.
-    pointerTarget.x = (clientX / window.innerWidth) * 2 - 1;
-    pointerTarget.y = (clientY / window.innerHeight) * 2 - 1;
-  }
-
-  window.addEventListener('pointermove', (e) => updatePointerFromEvent(e.clientX, e.clientY));
-  heroSection.addEventListener(
-    'pointerleave',
-    () => {
-      pointerTarget.x = 0;
-      pointerTarget.y = 0;
-    },
-    { passive: true }
-  );
-
-  // en pantallas anchas el tardígrado se desplaza a la derecha para dejar
-  // el titular a la izquierda; en móvil queda centrado detrás del texto.
+  let baseScale = 1;
   function placeSubject() {
     const wide = window.innerWidth >= 1024;
     orbitRig.position.x = wide ? 1.55 : 0;
     orbitRig.position.y = wide ? 0.1 : -0.6;
-    orbitRig.scale.setScalar(wide ? 1 : 0.8);
+    baseScale = wide ? 1 : 0.8;
   }
   placeSubject();
 
-  const clock = new THREE.Clock();
-  const ORBIT_DAMPING = 0.06; // lower = smoother/slower catch-up
+  // el scroll del hero (0 arriba, 1 cuando ya salió) lo publica initScrollEffects
+  window.__heroProgress = 0;
 
-  function animate() {
-    requestAnimationFrame(animate);
+  let visible = true;
+  observeVisibility(heroSection, (v) => { visible = v; });
+
+  const clock = new THREE.Clock();
+  const ORBIT_DAMPING = 0.06;
+  let scrollCurrent = 0;
+
+  onFrame(() => {
+    if (!visible) return;
     const t = clock.getElapsedTime();
 
+    const intro = prefersReducedMotion || introStart === null
+      ? (prefersReducedMotion ? 1 : 0)
+      : easeOutCubic(clamp((performance.now() - introStart) / INTRO_MS, 0, 1));
+
     if (!prefersReducedMotion) {
-      // damped lerp toward the pointer target = smooth orbital follow
       pointerCurrent.x += (pointerTarget.x - pointerCurrent.x) * ORBIT_DAMPING;
       pointerCurrent.y += (pointerTarget.y - pointerCurrent.y) * ORBIT_DAMPING;
+      scrollCurrent += (window.__heroProgress - scrollCurrent) * 0.1;
 
-      orbitRig.rotation.y = pointerCurrent.x * 0.9;
+      orbitRig.rotation.y = pointerCurrent.x * 0.9 + scrollCurrent * 0.8;
       orbitRig.rotation.x = pointerCurrent.y * -0.35;
-
-      // idle life independent from the orbit so it never looks frozen
       subject.rotation.y = t * 0.15;
-      subject.position.y = Math.sin(t * 0.6) * 0.15;
-      particles.rotation.y = t * 0.02;
+      subject.position.y = Math.sin(t * 0.6) * 0.15 + scrollCurrent * 0.6;
+      particles.rotation.y = t * 0.02 + scrollCurrent * 0.25;
 
-      // small camera drift adds depth without competing with the orbit
       camera.position.x += (pointerCurrent.x * 0.25 - camera.position.x) * 0.03;
       camera.position.y += (0.4 - pointerCurrent.y * 0.2 - camera.position.y) * 0.03;
+      camera.position.z = 6.5 + scrollCurrent * 1.5;
       camera.lookAt(0, 0, 0);
     }
+    orbitRig.scale.setScalar(baseScale * (0.6 + 0.4 * intro));
 
     composer.render();
-  }
-  animate();
+  });
 
-  window.addEventListener('resize', () => {
+  onResize(() => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h);
+    composer.setPixelRatio(pixelRatio());
     composer.setSize(w, h);
-    bloomPass.setSize(w, h);
+    bloomPass.setSize(w / 2, h / 2);
     placeSubject();
   });
 }
 
-/* Navbar: fondo y línea fina solo cuando la página ya bajó */
-function initHeaderState() {
-  const header = document.getElementById('site-header');
-  if (!header) return;
-  const update = () => header.classList.toggle('is-scrolled', window.scrollY > 24);
-  update();
-  window.addEventListener('scroll', update, { passive: true });
-}
-
 function buildFallbackCreature() {
   const group = new THREE.Group();
-
   const material = new THREE.MeshStandardMaterial({
-    color: 0x0d2618,
-    emissive: 0x3bff8c,
-    emissiveIntensity: 0.35,
-    roughness: 0.45,
-    metalness: 0.1,
+    color: 0x0d2618, emissive: 0x3bff8c, emissiveIntensity: 0.35, roughness: 0.45, metalness: 0.1,
   });
-
-  // segmented barrel body, evoking a tardigrade's plump translucent trunk
   const segments = 5;
   for (let i = 0; i < segments; i++) {
     const t = i / (segments - 1);
@@ -255,24 +284,21 @@ function buildFallbackCreature() {
     seg.position.x = (t - 0.5) * 2.6;
     seg.scale.set(1.15, 1, 1);
     group.add(seg);
-
     if (i > 0 && i < segments - 1) {
-      const legOffset = radius * 0.95;
       [1, -1].forEach((side) => {
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.05, 0.55, 12), material);
-        leg.position.set(seg.position.x, -radius * 0.6, side * legOffset);
+        leg.position.set(seg.position.x, -radius * 0.6, side * radius * 0.95);
         leg.rotation.z = side * 0.35;
         group.add(leg);
       });
     }
   }
-
   group.rotation.z = Math.PI * 0.02;
   return group;
 }
 
 function buildParticleField() {
-  const count = 300;
+  const count = isSmallScreen ? 160 : 300;
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
     positions[i * 3] = (Math.random() - 0.5) * 14;
@@ -281,16 +307,9 @@ function buildParticleField() {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
-  const material = new THREE.PointsMaterial({
-    color: 0x3bff8c,
-    size: 0.02,
-    transparent: true,
-    opacity: 0.5,
-    sizeAttenuation: true,
-  });
-
-  return new THREE.Points(geometry, material);
+  return new THREE.Points(geometry, new THREE.PointsMaterial({
+    color: 0x3bff8c, size: 0.02, transparent: true, opacity: 0.5, sizeAttenuation: true,
+  }));
 }
 
 /* =========================================================
@@ -337,8 +356,7 @@ const PIN_DATA = [
     photo: 'https://picsum.photos/seed/retardinasq-sidney/480/320' },
 ];
 
-// Si tu globe.glb usa una costura de textura distinta y los pines no caen
-// sobre los continentes, ajusta este offset (en grados) hasta que alineen.
+// Si los pines no caen sobre los continentes, ajusta este offset (grados).
 const LON_OFFSET_DEG = 0;
 
 function latLonToVector3(lat, lon, radius) {
@@ -352,28 +370,15 @@ function latLonToVector3(lat, lon, radius) {
 }
 
 function buildFallbackGlobe(radius) {
-  // No hay globe.glb en /public/models/ todavía (o falló la carga) —
-  // una esfera con wireframe/emisivo mantiene la sección funcional.
   const group = new THREE.Group();
-
-  const core = new THREE.Mesh(
+  group.add(new THREE.Mesh(
     new THREE.SphereGeometry(radius, 48, 32),
-    new THREE.MeshStandardMaterial({
-      color: 0x0a140f,
-      emissive: 0x0c1f16,
-      emissiveIntensity: 0.4,
-      roughness: 0.9,
-      metalness: 0,
-    })
-  );
-  group.add(core);
-
-  const wire = new THREE.Mesh(
+    new THREE.MeshStandardMaterial({ color: 0x0a140f, emissive: 0x0c1f16, emissiveIntensity: 0.4, roughness: 0.9, metalness: 0 })
+  ));
+  group.add(new THREE.Mesh(
     new THREE.SphereGeometry(radius * 1.002, 32, 24),
     new THREE.MeshBasicMaterial({ color: 0x3bff8c, wireframe: true, transparent: true, opacity: 0.18 })
-  );
-  group.add(wire);
-
+  ));
   return group;
 }
 
@@ -381,6 +386,7 @@ function initGlobeScene() {
   const canvas = document.getElementById('globe-canvas');
   const panel = document.getElementById('map-tilt');
   const tooltip = document.getElementById('globe-tooltip');
+  const glow = panel?.querySelector('.map-tilt-glow');
   if (!canvas || !panel) return;
 
   const GLOBE_RADIUS = 2;
@@ -391,142 +397,156 @@ function initGlobeScene() {
   const HOVER_PIN_COLOR = new THREE.Color(0xf2fff7);
 
   const scene = new THREE.Scene();
-
-  const camera = new THREE.PerspectiveCamera(40, canvas.clientWidth / canvas.clientHeight, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(40, (canvas.clientWidth || 1) / (canvas.clientHeight || 1), 0.1, 100);
   camera.position.set(0, 0, DEFAULT_DISTANCE);
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(0x000000, 0);
+  let renderer = null;
+  let composer = null;
+  let bloomPass = null;
 
-  function sizeRendererToCanvas() {
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h, false);
-    composer.setSize(w, h);
-  }
-
-  // --- lighting ---
   scene.add(new THREE.AmbientLight(0x223322, 1.2));
-
   const sun = new THREE.DirectionalLight(0xbfffdc, 1.4);
   sun.position.set(4, 3, 5);
   scene.add(sun);
-
   const rim = new THREE.PointLight(0x3bff8c, 12, 18, 2);
   rim.position.set(-3, -1, 3);
   scene.add(rim);
 
-  // --- globe + pins share one rotating group ---
   const globeGroup = new THREE.Group();
+  globeGroup.scale.setScalar(0.001); // entra creciendo cuando termina de cargar
   scene.add(globeGroup);
 
-  const pinMeshes = [];   // dots + rings, flat list for raycasting
-  const pinRecords = [];  // { id, dot, ring, hover } for per-frame updates
+  const pinMeshes = [];
+  const pinRecords = [];
+  let globeReadyAt = null;
 
   function addPins() {
+    const dotGeo = new THREE.SphereGeometry(0.045, 16, 16);
+    const ringGeo = new THREE.RingGeometry(0.06, 0.075, 24);
     PIN_DATA.forEach((pin) => {
       const position = latLonToVector3(pin.lat, pin.lon, PIN_RADIUS);
-
-      const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(0.045, 16, 16),
-        new THREE.MeshBasicMaterial({ color: BASE_PIN_COLOR.clone() })
-      );
+      const dot = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: BASE_PIN_COLOR.clone() }));
       dot.position.copy(position);
       dot.userData.pinId = pin.id;
       globeGroup.add(dot);
       pinMeshes.push(dot);
 
-      // pulsing ring, tangent to the globe surface
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.06, 0.075, 24),
-        new THREE.MeshBasicMaterial({ color: 0x3bff8c, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
-      );
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+        color: 0x3bff8c, transparent: true, opacity: 0.6, side: THREE.DoubleSide,
+      }));
       ring.position.copy(position);
       ring.lookAt(position.clone().multiplyScalar(2));
       ring.userData.pulsePhase = Math.random() * Math.PI * 2;
       ring.userData.pinId = pin.id;
       globeGroup.add(ring);
-      pinMeshes.push(ring); // clickable too — same location, bigger hit area
+      pinMeshes.push(ring);
 
       pinRecords.push({ id: pin.id, dot, ring, hover: 0 });
     });
   }
 
-  const loader = new GLTFLoader();
-  loader.load(
-    '/models/globe.glb',
-    (gltf) => {
-      const model = gltf.scene;
+  function setupRenderer() {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setClearColor(0x000000, 0);
+    composer = new EffectComposer(renderer);
+    composer.setPixelRatio(pixelRatio());
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.5, 0.2);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+    sizeRendererToCanvas();
+  }
 
-      // NOTA: Box3.getBoundingSphere() mide la esfera que envuelve la caja
-      // (AABB), no el radio real del modelo — para una esfera eso sobreestima
-      // el radio en ~1.73x (diagonal de un cubo) y hacía que los pines, calculados
-      // sobre GLOBE_RADIUS, quedaran flotando lejos de la superficie real ya
-      // escalada. Usamos el mayor lado de la caja (diámetro real) en su lugar.
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      const modelRadius = Math.max(size.x, size.y, size.z) / 2;
-      const scale = GLOBE_RADIUS / (modelRadius || 1);
-      model.scale.setScalar(scale);
+  function sizeRendererToCanvas() {
+    if (!renderer) return;
+    const w = canvas.clientWidth || 1;
+    const h = canvas.clientHeight || 1;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(pixelRatio());
+    composer.setSize(w, h);
+    bloomPass.setSize(w / 2, h / 2);
+  }
 
-      const center = new THREE.Vector3();
-      box.getCenter(center);
-      model.position.sub(center.multiplyScalar(scale));
+  // El modelo del globo (~24 MB) solo se pide cuando el usuario se acerca a
+  // la sección: la primera carga de la página ya no tiene que esperarlo.
+  function loadGlobe() {
+    setupRenderer();
+    panel.classList.add('is-loading');
+    const done = () => {
+      addPins();
+      globeReadyAt = performance.now();
+      panel.classList.remove('is-loading');
+    };
+    new GLTFLoader().load(
+      '/models/globe.glb',
+      (gltf) => {
+        const model = gltf.scene;
+        // el mayor lado de la caja es el diámetro real (getBoundingSphere
+        // sobreestima ~1.73x y dejaba los pines flotando)
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        const scale = GLOBE_RADIUS / ((Math.max(size.x, size.y, size.z) / 2) || 1);
+        model.scale.setScalar(scale);
+        model.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(scale));
 
-      // Aspecto mate / holográfico sobrio: sin reflejos ni brillos duros.
-      model.traverse((child) => {
-        if (!child.isMesh || !child.material) return;
-        const materials = Array.isArray(child.material) ? child.material : [child.material];
-        materials.forEach((mat) => {
-          if ('metalness' in mat) mat.metalness = 0;
-          if ('roughness' in mat) mat.roughness = 0.9;
-          if ('envMapIntensity' in mat) mat.envMapIntensity = 0;
-          if ('emissive' in mat) {
-            mat.emissive = new THREE.Color(0x0c1f16);
-            mat.emissiveIntensity = 0.4;
-          }
-          mat.needsUpdate = true;
+        model.traverse((child) => {
+          if (!child.isMesh || !child.material) return;
+          const materials = Array.isArray(child.material) ? child.material : [child.material];
+          materials.forEach((mat) => {
+            if ('metalness' in mat) mat.metalness = 0;
+            if ('roughness' in mat) mat.roughness = 0.9;
+            if ('envMapIntensity' in mat) mat.envMapIntensity = 0;
+            if ('emissive' in mat) {
+              mat.emissive = new THREE.Color(0x0c1f16);
+              mat.emissiveIntensity = 0.4;
+            }
+            mat.needsUpdate = true;
+          });
         });
-      });
+        globeGroup.add(model);
+        done();
+      },
+      undefined,
+      () => {
+        globeGroup.add(buildFallbackGlobe(GLOBE_RADIUS));
+        done();
+      }
+    );
+  }
 
-      globeGroup.add(model);
-      addPins();
-      markResourceLoaded();
-    },
-    undefined,
-    () => {
-      globeGroup.add(buildFallbackGlobe(GLOBE_RADIUS));
-      addPins();
-      markResourceLoaded();
+  let requested = false;
+  let visible = false;
+  observeVisibility(panel, (v) => {
+    if (v && !requested) {
+      requested = true;
+      loadGlobe();
     }
-  );
+  }, '600px 0px');
+  observeVisibility(panel, (v) => { visible = v; });
 
-  // --- bloom for the neon pins/rim light ---
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.5, 0.2);
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
-  sizeRendererToCanvas();
-
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
-
   let isDragging = false;
   let lastX = 0;
   let lastY = 0;
   const dragVelocity = { x: 0, y: 0 };
-  let interactionLocked = false; // true during the zoom-in tween and while the modal is open
+  let interactionLocked = false;
   let hoveredId = null;
 
-  // --- right-click drag to orbit the globe, with inertia after release ---
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  function pickPin(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNDC, camera);
+    const [hit] = raycaster.intersectObjects(pinMeshes, false);
+    return hit || null;
+  }
 
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 2 || interactionLocked) return;
     isDragging = true;
@@ -538,122 +558,120 @@ function initGlobeScene() {
     canvas.style.cursor = 'grabbing';
     tooltip.classList.remove('is-visible');
   });
-
   window.addEventListener('pointermove', (e) => {
     if (!isDragging) return;
-    const dx = e.clientX - lastX;
-    const dy = e.clientY - lastY;
+    const ROTATE_SPEED = 0.006;
+    dragVelocity.x = (e.clientX - lastX) * ROTATE_SPEED;
+    dragVelocity.y = (e.clientY - lastY) * ROTATE_SPEED;
     lastX = e.clientX;
     lastY = e.clientY;
-
-    const ROTATE_SPEED = 0.006;
-    dragVelocity.x = dx * ROTATE_SPEED;
-    dragVelocity.y = dy * ROTATE_SPEED;
     globeGroup.rotation.y += dragVelocity.x;
     globeGroup.rotation.x = clamp(globeGroup.rotation.x + dragVelocity.y, -1.2, 1.2);
-  });
-
+  }, { passive: true });
   window.addEventListener('pointerup', () => {
     if (!isDragging) return;
     isDragging = false;
     canvas.style.cursor = 'default';
   });
 
-  // --- ambient panel glow + pin hover (tooltip, glow intensify) ---
+  // brillo ambiental que sigue al cursor (solo transform, sin repintar)
+  const glowTarget = { x: 0.5, y: 0.5 };
+  const glowCurrent = { x: 0.5, y: 0.5 };
+  let lastPointer = null;
+
   panel.addEventListener('pointermove', (e) => {
     const rect = panel.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width;
-    const relY = (e.clientY - rect.top) / rect.height;
-    panel.style.setProperty('--glow-x', `${relX * 100}%`);
-    panel.style.setProperty('--glow-y', `${relY * 100}%`);
-
-    if (isDragging || interactionLocked) {
-      hoveredId = null;
-      tooltip.classList.remove('is-visible');
-      return;
-    }
-
-    const canvasRect = canvas.getBoundingClientRect();
-    pointerNDC.x = ((e.clientX - canvasRect.left) / canvasRect.width) * 2 - 1;
-    pointerNDC.y = -((e.clientY - canvasRect.top) / canvasRect.height) * 2 + 1;
-    raycaster.setFromCamera(pointerNDC, camera);
-    const [hit] = raycaster.intersectObjects(pinMeshes, false);
-
-    if (hit) {
-      hoveredId = hit.object.userData.pinId;
-      canvas.style.cursor = 'pointer';
-      const pin = PIN_DATA.find((p) => p.id === hoveredId);
-      tooltip.textContent = pin.location;
-      tooltip.style.left = `${e.clientX - rect.left}px`;
-      tooltip.style.top = `${e.clientY - rect.top}px`;
-      tooltip.classList.add('is-visible');
-    } else {
-      hoveredId = null;
-      canvas.style.cursor = 'default';
-      tooltip.classList.remove('is-visible');
-    }
-  });
+    glowTarget.x = (e.clientX - rect.left) / rect.width;
+    glowTarget.y = (e.clientY - rect.top) / rect.height;
+    lastPointer = { x: e.clientX, y: e.clientY, left: rect.left, top: rect.top };
+  }, { passive: true });
 
   panel.addEventListener('pointerleave', () => {
+    lastPointer = null;
     hoveredId = null;
     tooltip.classList.remove('is-visible');
   });
 
-  // --- left click on a pin: smooth zoom-in, then open the research modal ---
+  // el raycast del hover se hace una vez por frame, no en cada pointermove
+  function updateHover() {
+    if (!lastPointer || isDragging || interactionLocked || !pinMeshes.length) {
+      if (hoveredId !== null) {
+        hoveredId = null;
+        tooltip.classList.remove('is-visible');
+        canvas.style.cursor = isDragging ? 'grabbing' : 'default';
+      }
+      return;
+    }
+    const hit = pickPin(lastPointer.x, lastPointer.y);
+    if (hit) {
+      const id = hit.object.userData.pinId;
+      if (id !== hoveredId) {
+        hoveredId = id;
+        tooltip.textContent = PIN_DATA.find((p) => p.id === id).location;
+      }
+      canvas.style.cursor = 'pointer';
+      tooltip.style.transform = `translate3d(${lastPointer.x - lastPointer.left}px, ${lastPointer.y - lastPointer.top}px, 0)`;
+      tooltip.classList.add('is-visible');
+    } else if (hoveredId !== null) {
+      hoveredId = null;
+      canvas.style.cursor = 'default';
+      tooltip.classList.remove('is-visible');
+    }
+  }
+
   canvas.addEventListener('click', (e) => {
     if (interactionLocked || isDragging) return;
-    const canvasRect = canvas.getBoundingClientRect();
-    pointerNDC.x = ((e.clientX - canvasRect.left) / canvasRect.width) * 2 - 1;
-    pointerNDC.y = -((e.clientY - canvasRect.top) / canvasRect.height) * 2 + 1;
-    raycaster.setFromCamera(pointerNDC, camera);
-    const [hit] = raycaster.intersectObjects(pinMeshes, false);
+    const hit = pickPin(e.clientX, e.clientY);
     if (!hit) return;
-
     const pinId = hit.object.userData.pinId;
     const worldPos = hit.object.getWorldPosition(new THREE.Vector3());
-    const targetCameraPos = worldPos.clone().normalize().multiplyScalar(ZOOM_DISTANCE);
-
     tooltip.classList.remove('is-visible');
     interactionLocked = true;
-    startCameraTween(targetCameraPos, 700, () => openPinModal(pinId));
+    startCameraTween(worldPos.normalize().multiplyScalar(ZOOM_DISTANCE), 800, () => openPinModal(pinId));
   });
 
-  // --- single camera tween, driven from inside the render loop ---
   let cameraAnim = null;
   function startCameraTween(targetPos, duration, onComplete) {
+    // con movimiento reducido se salta la animación, pero el modal igual abre
+    if (prefersReducedMotion) {
+      camera.position.copy(targetPos);
+      camera.lookAt(0, 0, 0);
+      if (onComplete) onComplete();
+      return;
+    }
     cameraAnim = { startPos: camera.position.clone(), targetPos, startTime: performance.now(), duration, onComplete };
   }
-  function easeOutCubic(t) {
-    return 1 - Math.pow(1 - t, 3);
-  }
+  const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-  // exposed so the modal's close button/backdrop/Esc can zoom back out
   window.__onPinModalClose = () => {
-    startCameraTween(new THREE.Vector3(0, 0, DEFAULT_DISTANCE), 600, () => {
-      interactionLocked = false;
-    });
+    startCameraTween(new THREE.Vector3(0, 0, DEFAULT_DISTANCE), 700, () => { interactionLocked = false; });
   };
 
   const clock = new THREE.Clock();
   const AUTO_SPEED = 0.0025;
   const FRICTION = 0.92;
 
-  function animate() {
-    requestAnimationFrame(animate);
+  onFrame(() => {
+    if (!visible || !renderer) return;
     const t = clock.getElapsedTime();
 
-    if (!prefersReducedMotion) {
-      if (cameraAnim) {
-        const progress = Math.min((performance.now() - cameraAnim.startTime) / cameraAnim.duration, 1);
-        camera.position.lerpVectors(cameraAnim.startPos, cameraAnim.targetPos, easeOutCubic(progress));
-        camera.lookAt(0, 0, 0);
-        if (progress >= 1) {
-          const done = cameraAnim.onComplete;
-          cameraAnim = null;
-          if (done) done();
-        }
-      }
+    if (globeReadyAt !== null) {
+      const k = prefersReducedMotion ? 1 : easeOutCubic(clamp((performance.now() - globeReadyAt) / 1200, 0, 1));
+      globeGroup.scale.setScalar(0.7 + 0.3 * k);
+    }
 
+    if (cameraAnim) {
+      const p = Math.min((performance.now() - cameraAnim.startTime) / cameraAnim.duration, 1);
+      camera.position.lerpVectors(cameraAnim.startPos, cameraAnim.targetPos, easeInOutCubic(p));
+      camera.lookAt(0, 0, 0);
+      if (p >= 1) {
+        const done = cameraAnim.onComplete;
+        cameraAnim = null;
+        if (done) done();
+      }
+    }
+
+    if (!prefersReducedMotion) {
       if (!isDragging && !interactionLocked) {
         globeGroup.rotation.y += dragVelocity.x + AUTO_SPEED;
         globeGroup.rotation.x = clamp(globeGroup.rotation.x + dragVelocity.y, -1.2, 1.2);
@@ -661,29 +679,34 @@ function initGlobeScene() {
         dragVelocity.y *= FRICTION;
       }
 
-      pinRecords.forEach((rec) => {
-        const target = rec.id === hoveredId ? 1 : 0;
-        rec.hover += (target - rec.hover) * 0.15;
-
-        rec.dot.scale.setScalar(1 + rec.hover * 0.9);
-        rec.dot.material.color.lerpColors(BASE_PIN_COLOR, HOVER_PIN_COLOR, rec.hover);
-
-        const pulse = (Math.sin(t * 1.6 + rec.ring.userData.pulsePhase) + 1) / 2; // 0..1
-        rec.ring.scale.setScalar(1 + pulse * 1.6 + rec.hover * 0.4);
-        rec.ring.material.opacity = (0.55 + rec.hover * 0.3) * (1 - pulse * 0.7);
-      });
+      glowCurrent.x += (glowTarget.x - glowCurrent.x) * 0.12;
+      glowCurrent.y += (glowTarget.y - glowCurrent.y) * 0.12;
+      if (glow) glow.style.transform = `translate3d(${(glowCurrent.x - 0.5) * 100}%, ${(glowCurrent.y - 0.5) * 100}%, 0)`;
     }
 
-    composer.render();
-  }
-  animate();
+    updateHover();
 
-  window.addEventListener('resize', sizeRendererToCanvas);
+    pinRecords.forEach((rec) => {
+      const target = rec.id === hoveredId ? 1 : 0;
+      rec.hover += (target - rec.hover) * 0.15;
+      rec.dot.scale.setScalar(1 + rec.hover * 0.9);
+      rec.dot.material.color.lerpColors(BASE_PIN_COLOR, HOVER_PIN_COLOR, rec.hover);
+      const pulse = prefersReducedMotion ? 0 : (Math.sin(t * 1.6 + rec.ring.userData.pulsePhase) + 1) / 2;
+      rec.ring.scale.setScalar(1 + pulse * 1.6 + rec.hover * 0.4);
+      rec.ring.material.opacity = (0.55 + rec.hover * 0.3) * (1 - pulse * 0.7);
+    });
+
+    composer.render();
+  });
+
+  onResize(sizeRendererToCanvas);
 }
 
 /* =========================================================
    3. MODAL — detalle de investigación por ubicación
    ========================================================= */
+let lenisInstance = null;
+
 function initPinModal() {
   const modal = document.getElementById('pin-modal');
   if (!modal) return;
@@ -697,11 +720,15 @@ function initPinModal() {
   const descriptionEl = document.getElementById('pin-modal-description');
 
   let lastFocused = null;
+  let isOpen = false;
+
+  photoEl.addEventListener('load', () => photoEl.classList.add('is-loaded'));
 
   window.__openPinModal = (pinId) => {
     const pin = PIN_DATA.find((p) => p.id === pinId);
     if (!pin) return;
 
+    photoEl.classList.remove('is-loaded');
     photoEl.src = pin.photo;
     photoEl.alt = pin.title;
     locationEl.textContent = pin.location;
@@ -710,22 +737,27 @@ function initPinModal() {
     descriptionEl.textContent = pin.description;
 
     lastFocused = document.activeElement;
-    modal.classList.remove('hidden');
+    isOpen = true;
+    modal.classList.add('is-open');
     modal.setAttribute('aria-hidden', 'false');
-    closeBtn.focus();
+    if (lenisInstance) lenisInstance.stop();
+    closeBtn.focus({ preventScroll: true });
   };
 
   function closeModal() {
-    modal.classList.add('hidden');
+    if (!isOpen) return;
+    isOpen = false;
+    modal.classList.remove('is-open');
     modal.setAttribute('aria-hidden', 'true');
-    if (lastFocused) lastFocused.focus();
+    if (lenisInstance) lenisInstance.start();
+    if (lastFocused) lastFocused.focus({ preventScroll: true });
     if (window.__onPinModalClose) window.__onPinModalClose();
   }
 
   closeBtn.addEventListener('click', closeModal);
   backdrop.addEventListener('click', closeModal);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+    if (e.key === 'Escape' && isOpen) closeModal();
   });
 }
 
@@ -734,46 +766,203 @@ function openPinModal(pinId) {
 }
 
 /* =========================================================
-   4. SCROLL REVEAL — fade-in & slide-up cinematográfico
+   4. SCROLL — reveal, títulos por palabras, contadores, parallax
    ========================================================= */
-function initScrollReveal() {
-  const groups = document.querySelectorAll('[data-reveal-group]');
-  groups.forEach((group) => {
-    const children = group.querySelectorAll(':scope > [data-reveal]');
-    children.forEach((el, i) => {
-      el.style.transitionDelay = `${i * 90}ms`;
+
+// Parte cada título en palabras con máscara para que suban una tras otra.
+function splitTitles() {
+  document.querySelectorAll('[data-split]').forEach((el) => {
+    const words = el.textContent.trim().split(/\s+/);
+    el.setAttribute('aria-label', el.textContent.trim());
+    el.textContent = '';
+    words.forEach((word, i) => {
+      const mask = document.createElement('span');
+      mask.className = 'split-mask';
+      mask.setAttribute('aria-hidden', 'true');
+      const inner = document.createElement('span');
+      inner.className = 'split-word';
+      inner.style.setProperty('--i', i);
+      inner.textContent = word;
+      mask.appendChild(inner);
+      el.appendChild(mask);
+      if (i < words.length - 1) el.appendChild(document.createTextNode(' '));
     });
+    // el título se revela con su bloque padre si lo tiene
+    if (!el.closest('[data-reveal]')) el.setAttribute('data-reveal', '');
   });
+}
+
+function setupStagger() {
+  document.querySelectorAll('[data-stagger]').forEach((group) => {
+    Array.from(group.children).forEach((child, i) => child.style.setProperty('--i', i));
+  });
+  document.querySelectorAll('[data-type-lines] code').forEach((code) => {
+    // envuelve cada línea del terminal para que aparezcan escritas en orden
+    const lines = code.innerHTML.split('\n');
+    code.innerHTML = lines
+      .map((line, i) => `<span class="type-line" style="--i:${i}">${line || ' '}</span>`)
+      .join('\n');
+  });
+}
+
+const formatNumber = new Intl.NumberFormat('es-CO');
+
+function animateCount(el) {
+  const target = Number(el.dataset.count);
+  if (!Number.isFinite(target)) return;
+  if (prefersReducedMotion) {
+    el.textContent = formatNumber.format(target);
+    return;
+  }
+  const duration = 1600;
+  const start = performance.now();
+  el.textContent = '0';
+  const stop = onFrame((now) => {
+    const p = clamp((now - start) / duration, 0, 1);
+    el.textContent = formatNumber.format(Math.round(target * easeOutCubic(p)));
+    if (p >= 1) stop();
+  });
+}
+
+function initScrollReveal() {
+  splitTitles();
+  setupStagger();
 
   const targets = document.querySelectorAll('[data-reveal]');
+  const reveal = (el) => {
+    el.classList.add('is-visible');
+    el.querySelectorAll('[data-count]').forEach(animateCount);
+  };
 
   if (prefersReducedMotion || !('IntersectionObserver' in window)) {
-    targets.forEach((el) => el.classList.add('is-visible'));
+    targets.forEach(reveal);
     return;
   }
 
   const observer = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        }
+        if (!entry.isIntersecting) return;
+        reveal(entry.target);
+        observer.unobserve(entry.target);
       });
     },
-    { threshold: 0.15, rootMargin: '0px 0px -8% 0px' }
+    { threshold: 0.12, rootMargin: '0px 0px -10% 0px' }
   );
-
   targets.forEach((el) => observer.observe(el));
 }
 
+// Todo lo que depende del scroll se calcula en un solo sitio, una vez por
+// frame, y solo toca transform/opacity (nada que provoque reflow).
+function initScrollEffects(lenis) {
+  const header = document.getElementById('site-header');
+  const progressBar = document.getElementById('scroll-progress-bar');
+  const hero = document.getElementById('top');
+  const heroContent = document.getElementById('hero-content');
+  const heroCanvas = document.getElementById('tardigrade-canvas');
+  const navLinks = Array.from(document.querySelectorAll('[data-nav]'));
+  const sections = navLinks
+    .map((link) => document.getElementById(link.dataset.nav))
+    .filter(Boolean);
+
+  let lastY = window.scrollY;
+  let headerHidden = false;
+  let activeId = null;
+  let heroHeight = hero ? hero.offsetHeight : window.innerHeight;
+  let docHeight = document.documentElement.scrollHeight - window.innerHeight;
+  let sectionTops = [];
+  let lastHeroP = -1;
+
+  function measure() {
+    heroHeight = hero ? hero.offsetHeight : window.innerHeight;
+    docHeight = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+    sectionTops = sections.map((s) => s.getBoundingClientRect().top + window.scrollY);
+  }
+  measure();
+  onResize(measure);
+  window.addEventListener('load', measure);
+
+  function update(y) {
+    if (header) {
+      header.classList.toggle('is-scrolled', y > 24);
+      // se esconde al bajar y vuelve al subir; nunca dentro del hero
+      const delta = y - lastY;
+      if (y > heroHeight * 0.6 && delta > 4 && !headerHidden) {
+        headerHidden = true;
+        header.classList.add('is-hidden');
+      } else if ((delta < -4 || y < heroHeight * 0.6) && headerHidden) {
+        headerHidden = false;
+        header.classList.remove('is-hidden');
+      }
+    }
+    lastY = y;
+
+    if (progressBar) progressBar.style.transform = `scaleX(${clamp(y / docHeight, 0, 1)})`;
+
+    const heroP = clamp(y / heroHeight, 0, 1);
+    window.__heroProgress = heroP;
+    if (!prefersReducedMotion && heroP !== lastHeroP) {
+      lastHeroP = heroP;
+      if (heroContent) {
+        heroContent.style.transform = `translate3d(0, ${heroP * -90}px, 0)`;
+        heroContent.style.opacity = String(1 - heroP * 1.25);
+      }
+      if (heroCanvas) heroCanvas.style.opacity = String(1 - heroP * 0.7);
+    }
+
+    const probe = y + window.innerHeight * 0.35;
+    let current = null;
+    sectionTops.forEach((top, i) => { if (probe >= top) current = sections[i].id; });
+    if (current !== activeId) {
+      activeId = current;
+      navLinks.forEach((link) => link.classList.toggle('is-active', link.dataset.nav === current));
+    }
+  }
+
+  update(window.scrollY);
+  if (lenis) lenis.on('scroll', ({ scroll }) => update(scroll));
+  else window.addEventListener('scroll', () => update(window.scrollY), { passive: true });
+}
+
 /* =========================================================
-   5. FORMULARIO — toasts, drag & drop + POST a la API de colaboradores
+   5. MICRO-INTERACCIONES — botones magnéticos y foco en tarjetas
+   ========================================================= */
+function initMicroInteractions() {
+  if (!canHover || prefersReducedMotion) return;
+
+  // Botones magnéticos: se inclinan un poco hacia el cursor. Solo escriben
+  // variables CSS; la transición de transform hace el suavizado.
+  document.querySelectorAll('[data-magnetic]').forEach((btn) => {
+    const STRENGTH = 0.22;
+    btn.addEventListener('pointermove', (e) => {
+      const r = btn.getBoundingClientRect();
+      const x = (e.clientX - r.left - r.width / 2) * STRENGTH;
+      const y = (e.clientY - r.top - r.height / 2) * STRENGTH;
+      btn.style.setProperty('--mx', `${x.toFixed(1)}px`);
+      btn.style.setProperty('--my', `${y.toFixed(1)}px`);
+    });
+    btn.addEventListener('pointerleave', () => {
+      btn.style.setProperty('--mx', '0px');
+      btn.style.setProperty('--my', '0px');
+    });
+  });
+
+  // Tarjetas: un halo neón sigue al cursor por dentro de la celda.
+  document.querySelectorAll('.cell, .form-card, .terminal').forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--sx', `${e.clientX - r.left}px`);
+      card.style.setProperty('--sy', `${e.clientY - r.top}px`);
+    }, { passive: true });
+  });
+}
+
+/* =========================================================
+   6. FORMULARIO — toasts, drag & drop + POST a la API
    ========================================================= */
 
-// Sistema de notificaciones flotantes reutilizado por el dropzone y el
-// envío del formulario. Construido con DOM API (no innerHTML) para que un
-// nombre de archivo con caracteres especiales nunca se interprete como HTML.
+// Construido con DOM API (no innerHTML) para que un nombre de archivo con
+// caracteres especiales nunca se interprete como HTML.
 function showToast(message, variant = 'info', duration = 4500) {
   const container = document.getElementById('toast-container');
   if (!container) return;
@@ -785,11 +974,9 @@ function showToast(message, variant = 'info', duration = 4500) {
   const icon = document.createElement('span');
   icon.className = 'toast-icon';
   icon.setAttribute('aria-hidden', 'true');
-
   const text = document.createElement('span');
   text.className = 'toast-message';
   text.textContent = message;
-
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'toast-close';
@@ -798,8 +985,7 @@ function showToast(message, variant = 'info', duration = 4500) {
 
   toast.append(icon, text, closeBtn);
   container.appendChild(toast);
-
-  requestAnimationFrame(() => toast.classList.add('is-visible'));
+  requestAnimationFrame(() => requestAnimationFrame(() => toast.classList.add('is-visible')));
 
   let dismissed = false;
   function dismiss() {
@@ -808,9 +994,9 @@ function showToast(message, variant = 'info', duration = 4500) {
     clearTimeout(timer);
     toast.classList.remove('is-visible');
     toast.classList.add('is-leaving');
-    setTimeout(() => toast.remove(), 300);
+    toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+    setTimeout(() => toast.remove(), 600);
   }
-
   const timer = setTimeout(dismiss, duration);
   closeBtn.addEventListener('click', dismiss);
 }
@@ -824,8 +1010,10 @@ function initDropzone() {
   const fileNameEl = document.getElementById('dropzone-file-name');
   const removeBtn = document.getElementById('dropzone-remove');
 
-  const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB, coincide con el texto de ayuda
+  const MAX_SIZE_BYTES = 10 * 1024 * 1024;
   const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg'];
+  const isValid = (file) =>
+    ALLOWED_EXTENSIONS.includes(file.name.split('.').pop().toLowerCase()) && file.size <= MAX_SIZE_BYTES;
 
   function showFile(file) {
     fileNameEl.textContent = file.name;
@@ -839,38 +1027,39 @@ function initDropzone() {
     fileRow.classList.add('hidden');
   }
 
-  // El atributo "accept" solo filtra el selector nativo — el drag & drop
-  // puede recibir cualquier archivo, así que validamos aquí en los dos casos.
+  // "accept" solo filtra el selector nativo — validamos aquí en los dos casos.
   function acceptFile(file) {
     const extension = file.name.split('.').pop().toLowerCase();
-
     if (!ALLOWED_EXTENSIONS.includes(extension)) {
       showToast('Formato no compatible. Usa PDF, Word o imagen.', 'error');
+      dropzone.classList.add('is-shake');
       return;
     }
     if (file.size > MAX_SIZE_BYTES) {
       showToast(`"${file.name}" supera el límite de 10 MB.`, 'error');
+      dropzone.classList.add('is-shake');
       return;
     }
-
     showFile(file);
     showToast(`Archivo listo: ${file.name}`, 'success');
   }
+  dropzone.addEventListener('animationend', () => dropzone.classList.remove('is-shake'));
 
   dropzone.addEventListener('click', (e) => {
-    if (e.target === removeBtn) return;
+    if (removeBtn.contains(e.target)) return;
     fileInput.click();
   });
-
   dropzone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       fileInput.click();
     }
   });
-
   fileInput.addEventListener('change', () => {
-    if (fileInput.files[0]) acceptFile(fileInput.files[0]);
+    const file = fileInput.files[0];
+    if (!file) return;
+    if (!isValid(file)) fileInput.value = '';
+    acceptFile(file);
   });
 
   ['dragenter', 'dragover'].forEach((evt) => {
@@ -879,24 +1068,20 @@ function initDropzone() {
       dropzone.classList.add('is-dragover');
     });
   });
-
   ['dragleave', 'dragend'].forEach((evt) => {
-    dropzone.addEventListener(evt, () => dropzone.classList.remove('is-dragover'));
+    dropzone.addEventListener(evt, (e) => {
+      // dragleave también salta al pasar sobre un hijo; ignoramos esos
+      if (evt === 'dragleave' && dropzone.contains(e.relatedTarget)) return;
+      dropzone.classList.remove('is-dragover');
+    });
   });
-
   dropzone.addEventListener('drop', (e) => {
     e.preventDefault();
     dropzone.classList.remove('is-dragover');
     const file = e.dataTransfer.files[0];
     if (!file) return;
-
-    const extension = file.name.split('.').pop().toLowerCase();
-    const sizeOk = file.size <= MAX_SIZE_BYTES;
-    const typeOk = ALLOWED_EXTENSIONS.includes(extension);
-
-    // solo asignamos al input real cuando el archivo es válido, para no
-    // dejar un FileList "aceptado" con algo que en realidad rechazamos
-    if (sizeOk && typeOk) fileInput.files = e.dataTransfer.files;
+    // solo asignamos al input real cuando el archivo es válido
+    if (isValid(file)) fileInput.files = e.dataTransfer.files;
     acceptFile(file);
   });
 
@@ -904,6 +1089,8 @@ function initDropzone() {
     e.stopPropagation();
     clearFile();
   });
+
+  window.__resetDropzone = clearFile;
 }
 
 function initCollaboratorForm() {
@@ -912,15 +1099,14 @@ function initCollaboratorForm() {
 
   const statusEl = document.getElementById('form-status');
   const submitBtn = form.querySelector('button[type="submit"]');
+  const submitLabel = submitBtn.querySelector('.btn-label') || submitBtn;
   const API_URL = 'http://localhost:3000/api/v1/colaboradores';
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
 
-    // NOTA: el contrato del backend solo define estos 5 campos como JSON.
-    // El archivo del dropzone se captura en el cliente (form.file.files[0])
-    // pero no viaja en este payload; para enviarlo habría que exponer un
-    // endpoint que acepte multipart/form-data.
+    // El backend solo define estos 5 campos como JSON; el archivo del
+    // dropzone no viaja (haría falta un endpoint multipart/form-data).
     const payload = {
       fullName: form.fullName.value.trim(),
       email: form.email.value.trim(),
@@ -929,14 +1115,21 @@ function initCollaboratorForm() {
       termsAccepted: form.termsAccepted.checked,
     };
 
-    if (!payload.fullName || !payload.email || !payload.institution || !payload.collaborationType || !payload.termsAccepted) {
-      statusEl.textContent = 'Completa todos los campos y acepta los términos.';
-      statusEl.className = 'text-sm min-h-[1.25rem] text-red-400';
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email);
+    if (!payload.fullName || !emailOk || !payload.institution || !payload.collaborationType || !payload.termsAccepted) {
+      statusEl.textContent = !emailOk && payload.email
+        ? 'Revisa el correo electrónico.'
+        : 'Completa todos los campos y acepta los términos.';
+      statusEl.className = 'form-status is-error';
+      form.classList.remove('is-shake');
+      void form.offsetWidth; // reinicia la animación
+      form.classList.add('is-shake');
       return;
     }
 
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Enviando…';
+    submitBtn.classList.add('is-loading');
+    submitLabel.textContent = 'Enviando…';
     statusEl.textContent = '';
 
     try {
@@ -945,36 +1138,28 @@ function initCollaboratorForm() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-
-      if (!response.ok) {
-        throw new Error(`Respuesta ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`Respuesta ${response.status}`);
 
       statusEl.textContent = 'Solicitud enviada. Te contactaremos pronto.';
-      statusEl.className = 'text-sm min-h-[1.25rem] text-neon';
+      statusEl.className = 'form-status is-success';
       showToast('Solicitud enviada correctamente.', 'success');
       form.reset();
-      dropzoneReset();
-    } catch (err) {
+      if (window.__resetDropzone) window.__resetDropzone();
+    } catch {
       statusEl.textContent = 'No pudimos enviar el formulario. Intenta de nuevo.';
-      statusEl.className = 'text-sm min-h-[1.25rem] text-red-400';
+      statusEl.className = 'form-status is-error';
       showToast('Sin conexión con el servidor. Intenta de nuevo.', 'error');
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Enviar solicitud';
+      submitBtn.classList.remove('is-loading');
+      submitLabel.textContent = 'Enviar solicitud';
     }
   });
-}
-
-function dropzoneReset() {
-  const dropzone = document.getElementById('dropzone');
-  const fileRow = document.getElementById('dropzone-file');
-  if (dropzone) dropzone.classList.remove('has-file');
-  if (fileRow) fileRow.classList.add('hidden');
+  form.addEventListener('animationend', () => form.classList.remove('is-shake'));
 }
 
 /* =========================================================
-   6. CHATBOT FLOTANTE — asistente virtual con apertura "nanobots"
+   7. CHATBOT FLOTANTE — asistente virtual con apertura "nanobots"
    ========================================================= */
 function initChatWidget() {
   const toggleBtn = document.getElementById('chat-toggle');
@@ -989,12 +1174,14 @@ function initChatWidget() {
   let isOpen = false;
   let closeTimeout = null;
 
+  const scrollToBottom = () => messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+
   function addBubble(text, sender) {
     const bubble = document.createElement('div');
     bubble.className = `chat-bubble ${sender}`;
     bubble.textContent = text;
     messagesEl.appendChild(bubble);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+    scrollToBottom();
   }
 
   function showTyping() {
@@ -1003,16 +1190,14 @@ function initChatWidget() {
     typing.id = 'chat-typing-indicator';
     typing.innerHTML = '<span></span><span></span><span></span>';
     messagesEl.appendChild(typing);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+    scrollToBottom();
   }
 
   function hideTyping() {
-    const typing = document.getElementById('chat-typing-indicator');
-    if (typing) typing.remove();
+    document.getElementById('chat-typing-indicator')?.remove();
   }
 
-  // Respuestas de ejemplo — este widget es la interfaz (UI) del chat.
-  // Sustituye handleUserMessage() por una llamada a tu backend/LLM real.
+  // Respuestas de ejemplo — sustituye handleUserMessage() por tu backend/LLM.
   const CANNED_REPLIES = [
     'Gracias por escribir. Un miembro del equipo de RetardinasQ revisará tu mensaje pronto.',
     'Buena pregunta — la anotamos para nuestro equipo de investigación.',
@@ -1020,7 +1205,7 @@ function initChatWidget() {
   ];
   let replyIndex = 0;
 
-  function handleUserMessage(text) {
+  function handleUserMessage() {
     showTyping();
     setTimeout(() => {
       hideTyping();
@@ -1029,18 +1214,16 @@ function initChatWidget() {
     }, 900 + Math.random() * 500);
   }
 
+  // Los nanobots viajan con transform (en GPU) en vez de animar left/top.
   function spawnNanobots(originRect, targetRect, count = 18) {
     if (prefersReducedMotion || !nanobotsContainer) return;
-    nanobotsContainer.innerHTML = '';
+    nanobotsContainer.textContent = '';
     const originX = originRect.left + originRect.width / 2;
     const originY = originRect.top + originRect.height / 2;
 
     for (let i = 0; i < count; i++) {
       const bot = document.createElement('span');
       bot.className = 'nanobot';
-
-      // scatter targets along the chat window's perimeter, as if the
-      // interface were being assembled edge by edge.
       const edge = Math.random();
       let tx;
       let ty;
@@ -1054,21 +1237,18 @@ function initChatWidget() {
       bot.style.transitionDelay = `${Math.random() * 120}ms`;
       nanobotsContainer.appendChild(bot);
 
-      requestAnimationFrame(() => {
-        bot.style.left = `${tx}px`;
-        bot.style.top = `${ty}px`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        bot.style.transform = `translate3d(${tx - originX}px, ${ty - originY}px, 0)`;
         bot.style.opacity = '1';
-      });
+      }));
     }
-
-    setTimeout(() => { nanobotsContainer.innerHTML = ''; }, 650);
+    setTimeout(() => { nanobotsContainer.textContent = ''; }, 700);
   }
 
   function openChat() {
     clearTimeout(closeTimeout);
     chatWindow.classList.remove('hidden', 'closing');
 
-    // measure the target rect without letting the un-animated panel flash
     const originRect = toggleBtn.getBoundingClientRect();
     chatWindow.style.visibility = 'hidden';
     const targetRect = chatWindow.getBoundingClientRect();
@@ -1078,31 +1258,35 @@ function initChatWidget() {
     requestAnimationFrame(() => chatWindow.classList.add('open'));
 
     toggleBtn.setAttribute('aria-expanded', 'true');
+    toggleBtn.classList.add('is-open');
     chatWindow.setAttribute('aria-hidden', 'false');
     isOpen = true;
 
     if (!messagesEl.children.length) {
       addBubble('Hola. Soy el asistente de RetardinasQ. ¿En qué puedo ayudarte?', 'bot');
     }
-    setTimeout(() => input.focus(), 200);
+    setTimeout(() => input.focus({ preventScroll: true }), 200);
   }
 
   function closeChat() {
     chatWindow.classList.remove('open');
     chatWindow.classList.add('closing');
     toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.classList.remove('is-open');
     chatWindow.setAttribute('aria-hidden', 'true');
     isOpen = false;
 
-    const dissolveMs = prefersReducedMotion ? 0 : 420;
     closeTimeout = setTimeout(() => {
       chatWindow.classList.remove('closing');
       chatWindow.classList.add('hidden');
-    }, dissolveMs);
+    }, prefersReducedMotion ? 0 : 420);
   }
 
   toggleBtn.addEventListener('click', () => (isOpen ? closeChat() : openChat()));
   if (minimizeBtn) minimizeBtn.addEventListener('click', closeChat);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isOpen) closeChat();
+  });
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1115,25 +1299,20 @@ function initChatWidget() {
 }
 
 /* =========================================================
-   7. SMOOTH SCROLLING — Lenis para transiciones cinematográficas
+   8. SMOOTH SCROLLING — Lenis
    ========================================================= */
 function initSmoothScroll() {
-  if (prefersReducedMotion) return null; // respeta la preferencia del sistema
+  if (prefersReducedMotion) return null;
 
+  // lerp en vez de duración fija: el scroll sigue a la rueda de forma
+  // continua y se puede interrumpir en cualquier momento sin saltos.
   const lenis = new Lenis({
-    duration: 1.1,
-    easing: (t) => 1 - Math.pow(1 - t, 3),
+    lerp: 0.09,
     smoothWheel: true,
+    wheelMultiplier: 1,
+    touchMultiplier: 1.4,
   });
 
-  function raf(time) {
-    lenis.raf(time);
-    requestAnimationFrame(raf);
-  }
-  requestAnimationFrame(raf);
-
-  // enlaces internos (#impacto, #mapa, #colaborar…) pasan por Lenis también,
-  // con un offset para no esconder el destino bajo la navbar fija.
   document.querySelectorAll('a[href^="#"]').forEach((link) => {
     link.addEventListener('click', (e) => {
       const hash = link.getAttribute('href');
@@ -1141,7 +1320,11 @@ function initSmoothScroll() {
       const target = document.querySelector(hash);
       if (!target) return;
       e.preventDefault();
-      lenis.scrollTo(target, { offset: -80 });
+      lenis.scrollTo(target, {
+        offset: hash === '#top' ? 0 : -72,
+        duration: 1.3,
+        easing: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+      });
     });
   });
 
@@ -1154,12 +1337,14 @@ function initSmoothScroll() {
 document.getElementById('year').textContent = new Date().getFullYear();
 
 initLoader();
-initSmoothScroll();
-initHeaderState();
+lenisInstance = initSmoothScroll();
+startMainLoop(lenisInstance);
+initScrollReveal();
+initScrollEffects(lenisInstance);
 initHeroScene();
 initGlobeScene();
 initPinModal();
-initScrollReveal();
+initMicroInteractions();
 initDropzone();
 initCollaboratorForm();
 initChatWidget();

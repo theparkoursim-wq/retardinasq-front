@@ -28,6 +28,9 @@
   <!-- TOASTS: notificaciones flotantes (dropzone + formulario) -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+  <!-- barra de progreso de lectura -->
+  <div class="scroll-progress" aria-hidden="true"><span id="scroll-progress-bar"></span></div>
+
   <!-- NAVBAR -->
   <header id="site-header" class="site-header fixed top-0 inset-x-0 z-50">
     <nav class="mx-auto max-w-page px-6 h-16 flex items-center justify-between">
@@ -36,10 +39,10 @@
       </a>
 
       <ul class="hidden md:flex items-center gap-8 text-sm text-ink-muted">
-        <li><a href="#impacto" class="nav-link">Impacto</a></li>
-        <li><a href="#metodo" class="nav-link">Método</a></li>
-        <li><a href="#mapa" class="nav-link">Alcance</a></li>
-        <li><a href="#colaborar" class="nav-link">Colaborar</a></li>
+        <li><a href="#impacto" class="nav-link" data-nav="impacto">Impacto</a></li>
+        <li><a href="#metodo" class="nav-link" data-nav="metodo">Método</a></li>
+        <li><a href="#mapa" class="nav-link" data-nav="mapa">Alcance</a></li>
+        <li><a href="#colaborar" class="nav-link" data-nav="colaborar">Colaborar</a></li>
       </ul>
 
       <a href="#colaborar" class="btn btn-ghost btn-sm">
@@ -51,12 +54,12 @@
 
   <!-- HERO -->
   <section id="top" class="relative h-screen min-h-[680px] overflow-hidden">
-    <canvas id="tardigrade-canvas" class="absolute inset-0 h-full w-full"></canvas>
+    <canvas id="tardigrade-canvas" class="hero-canvas absolute inset-0 h-full w-full"></canvas>
 
     <!-- legibilidad sobre la escena 3D -->
     <div class="hero-shade pointer-events-none absolute inset-0"></div>
 
-    <div class="relative z-10 mx-auto flex h-full max-w-page flex-col justify-center px-6 pt-16">
+    <div id="hero-content" class="hero-content relative z-10 mx-auto flex h-full max-w-page flex-col justify-center px-6 pt-16">
       <a href="#metodo" class="pill hero-in" style="--d:0ms">
         <span class="pill-dot" aria-hidden="true"></span>
         Organismos extremófilos · investigación aplicada
@@ -74,8 +77,8 @@
       </p>
 
       <div class="mt-10 flex flex-wrap items-center gap-3 hero-in" style="--d:240ms">
-        <a href="#colaborar" class="btn btn-primary">Sé parte del futuro</a>
-        <a href="#impacto" class="btn btn-ghost">
+        <a href="#colaborar" class="btn btn-primary" data-magnetic><span>Sé parte del futuro</span></a>
+        <a href="#impacto" class="btn btn-ghost" data-magnetic>
           Ver el impacto
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         </a>
@@ -84,7 +87,7 @@
 
     <!-- franja de datos: los límites que resiste un tardígrado -->
     <div class="hidden md:block absolute bottom-0 inset-x-0 z-10 border-t border-line bg-void/40 backdrop-blur-md hero-in" style="--d:360ms">
-      <dl class="mx-auto max-w-page grid grid-cols-2 md:grid-cols-4">
+      <dl class="mx-auto max-w-page grid grid-cols-2 md:grid-cols-4" data-hero-facts>
         <div class="fact">
           <dt>temperatura mínima</dt>
           <dd>−272 °C</dd>
@@ -111,7 +114,7 @@
       <div class="mx-auto max-w-page px-6">
         <div class="section-head" data-reveal>
           <p class="eyebrow">01 — Impacto</p>
-          <h2 class="section-title">Impacto real</h2>
+          <h2 class="section-title" data-split>Impacto real</h2>
           <p class="section-lead">
             Cada línea de investigación parte de una pregunta concreta: qué le permite
             a un tardígrado sobrevivir a lo que ningún otro organismo resiste, y cómo
@@ -119,7 +122,7 @@
           </p>
         </div>
 
-        <div class="cell-grid mt-16 md:grid-cols-3" data-reveal>
+        <div class="cell-grid mt-16 md:grid-cols-3" data-reveal data-stagger>
           <!-- Card 1 -->
           <article class="cell group">
             <div class="cell-top">
@@ -194,14 +197,14 @@
       <div class="mx-auto max-w-page px-6 grid gap-14 lg:grid-cols-[1fr_1.15fr] lg:items-center">
         <div data-reveal>
           <p class="eyebrow">02 — Método</p>
-          <h2 class="section-title">Cada muestra, trazable</h2>
+          <h2 class="section-title" data-split>Cada muestra, trazable</h2>
           <p class="section-lead">
             Recolectamos tardígrados en musgos, páramos y costas, los llevamos al
             estado de latencia y medimos qué sobrevive. Cada ejemplar queda
             registrado con su origen, su condición y su resultado.
           </p>
 
-          <ol class="steps mt-10">
+          <ol class="steps mt-10" data-reveal data-stagger>
             <li class="step">
               <span class="step-n">01</span>
               <div>
@@ -233,7 +236,7 @@
             <span class="terminal-file">registro/muestra-0847.js</span>
             <span class="status"><span class="status-dot"></span>viable</span>
           </div>
-<pre class="terminal-body"><code><span class="c">// páramo de Chingaza · musgo Sphagnum</span>
+<pre class="terminal-body" data-type-lines><code><span class="c">// páramo de Chingaza · musgo Sphagnum</span>
 <span class="k">await</span> muestra.<span class="f">registrar</span>({
   especie:   <span class="s">"Ramazzottius varieornatus"</span>,
   origen:    <span class="s">"bogota"</span>,
@@ -255,7 +258,7 @@
       <div class="mx-auto max-w-page px-6">
         <div class="section-head" data-reveal>
           <p class="eyebrow">03 — Alcance</p>
-          <h2 class="section-title">Alcance global</h2>
+          <h2 class="section-title" data-split>Alcance global</h2>
           <p class="section-lead">
             Colaboramos con laboratorios e instituciones que comparten muestras,
             datos y hallazgos en distintos continentes. Toca un punto del globo
@@ -279,22 +282,22 @@
             </p>
           </div>
 
-          <dl class="stats">
+          <dl class="stats" data-reveal data-stagger>
             <div class="stat">
               <dt>países activos</dt>
-              <dd>14</dd>
+              <dd data-count="14">14</dd>
             </div>
             <div class="stat">
               <dt>laboratorios aliados</dt>
-              <dd>32</dd>
+              <dd data-count="32">32</dd>
             </div>
             <div class="stat">
               <dt>líneas de estudio</dt>
-              <dd>6</dd>
+              <dd data-count="6">6</dd>
             </div>
             <div class="stat">
               <dt>muestras catalogadas</dt>
-              <dd>2.140</dd>
+              <dd data-count="2140">2.140</dd>
             </div>
           </dl>
         </div>
@@ -306,13 +309,13 @@
       <div class="mx-auto max-w-page px-6 grid gap-14 lg:grid-cols-[0.9fr_1.1fr]">
         <div class="lg:pt-2" data-reveal>
           <p class="eyebrow">04 — Colaborar</p>
-          <h2 class="section-title">Sé parte del futuro</h2>
+          <h2 class="section-title" data-split>Sé parte del futuro</h2>
           <p class="section-lead">
             Investigadores, instituciones y aliados técnicos: cuéntanos cómo quieres
             colaborar y te contactamos.
           </p>
 
-          <ul class="checks mt-10">
+          <ul class="checks mt-10" data-reveal data-stagger>
             <li>Investigación conjunta y coautoría de publicaciones</li>
             <li>Acceso al catálogo de muestras y sus datos</li>
             <li>Financiamiento de líneas de estudio concretas</li>
@@ -321,7 +324,7 @@
         </div>
 
         <div class="form-card" data-reveal>
-          <form id="colaborador-form" class="space-y-5" novalidate>
+          <form id="colaborador-form" class="space-y-5" novalidate data-reveal data-stagger>
             <div class="grid gap-5 sm:grid-cols-2">
               <div>
                 <label for="fullName" class="field-label">Nombre completo</label>
@@ -388,10 +391,10 @@
             </label>
 
             <button type="submit" class="btn btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed">
-              Enviar solicitud
+              <span class="btn-label">Enviar solicitud</span>
             </button>
 
-            <p id="form-status" class="text-sm min-h-[1.25rem]" role="status" aria-live="polite"></p>
+            <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
           </form>
         </div>
       </div>
@@ -399,11 +402,11 @@
   </main>
 
   <!-- MODAL: detalle de punto en el mapa -->
-  <div id="pin-modal" class="pin-modal hidden" aria-hidden="true">
+  <div id="pin-modal" class="pin-modal" aria-hidden="true">
     <div id="pin-modal-backdrop" class="pin-modal-backdrop"></div>
-    <div class="pin-modal-panel" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+    <div class="pin-modal-panel" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
       <button type="button" id="pin-modal-close" class="pin-modal-close" aria-label="Cerrar">✕</button>
-      <img id="pin-modal-photo" src="" alt="" class="pin-modal-photo" />
+      <img id="pin-modal-photo" alt="" class="pin-modal-photo" decoding="async" />
       <div class="p-6 sm:p-8">
         <p id="pin-modal-location" class="font-mono text-xs uppercase tracking-[0.12em] text-neon"></p>
         <h3 id="pin-modal-title" class="mt-2 font-display font-medium tracking-[-0.03em] text-2xl text-white"></h3>
@@ -464,7 +467,7 @@
         </button>
       </header>
 
-      <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+      <div id="chat-messages" class="chat-messages" data-lenis-prevent aria-live="polite"></div>
 
       <form id="chat-form" class="chat-form">
         <input id="chat-input" type="text" placeholder="Escribe tu mensaje…" autocomplete="off" aria-label="Mensaje para el asistente" />
