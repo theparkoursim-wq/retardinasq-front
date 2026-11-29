@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -14,6 +15,13 @@ const isSmallScreen = window.matchMedia('(max-width: 767px)').matches;
 // Con bloom, más de 1.5 de pixel ratio cuesta mucho y casi no se nota.
 const MAX_PIXEL_RATIO = isSmallScreen ? 1.25 : 1.5;
 const pixelRatio = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+
+// Los .glb están comprimidos con meshopt + texturas WebP (de ~50 MB a ~5 MB).
+function createGLTFLoader() {
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return loader;
+}
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
@@ -154,7 +162,7 @@ function initHeroScene() {
     if (modelReady && pageReady && introStart === null) introStart = performance.now();
   };
 
-  new GLTFLoader().load(
+  createGLTFLoader().load(
     '/models/tardigrade.glb',
     (gltf) => {
       const model = gltf.scene;
@@ -471,7 +479,7 @@ function initGlobeScene() {
     bloomPass.setSize(w / 2, h / 2);
   }
 
-  // El modelo del globo (~24 MB) solo se pide cuando el usuario se acerca a
+  // El modelo del globo solo se pide cuando el usuario se acerca a
   // la sección: la primera carga de la página ya no tiene que esperarlo.
   function loadGlobe() {
     setupRenderer();
@@ -481,7 +489,7 @@ function initGlobeScene() {
       globeReadyAt = performance.now();
       panel.classList.remove('is-loading');
     };
-    new GLTFLoader().load(
+    createGLTFLoader().load(
       '/models/globe.glb',
       (gltf) => {
         const model = gltf.scene;
