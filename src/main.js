@@ -7,13 +7,22 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import Lenis from 'lenis';
+import { t, getLang, setLang, onLangChange, applyTranslations } from './i18n.js';
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 const isSmallScreen = window.matchMedia('(max-width: 767px)').matches;
+const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+
+// Celulares, tablets y equipos modestos: sin bloom y a menor resolución.
+// Es lo que más pesa en la GPU y en pantallas pequeñas casi no se nota.
+const isLowPower = isSmallScreen || isCoarse
+  || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)
+  || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+const useBloom = !isLowPower;
 
 // Con bloom, más de 1.5 de pixel ratio cuesta mucho y casi no se nota.
-const MAX_PIXEL_RATIO = isSmallScreen ? 1.25 : 1.5;
+const MAX_PIXEL_RATIO = isLowPower ? 1 : 1.5;
 const pixelRatio = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
 
 // Los .glb están comprimidos con meshopt + texturas WebP (de ~50 MB a ~5 MB).
@@ -72,8 +81,10 @@ function onResize(cb) {
 /* =========================================================
    0. LOADER — solo espera al tardígrado del hero
    ========================================================= */
-const LOADER_MIN_VISIBLE_MS = 500;
-const LOADER_SAFETY_TIMEOUT_MS = 6000;
+// La página ya no espera al modelo 3D: la pantalla de carga se va enseguida
+// y el tardígrado aparece creciendo en cuanto termina de descargar.
+const LOADER_MIN_VISIBLE_MS = 250;
+const LOADER_SAFETY_TIMEOUT_MS = 1200;
 
 let loaderShownAt = 0;
 let loaderHidden = false;
@@ -89,7 +100,7 @@ function updateLoaderProgress(ratio) {
   const bar = document.getElementById('loader-bar-fill');
   const status = document.getElementById('loader-status');
   if (bar) bar.style.transform = `scaleX(${pct / 100})`;
-  if (status) status.textContent = pct >= 100 ? 'Listo.' : `Cargando organismos 3D… ${pct}%`;
+  if (status) status.textContent = pct >= 100 ? t('loader.ready') : t('loader.loading', { pct });
 }
 
 function hideLoader() {
@@ -131,7 +142,7 @@ function initHeroScene() {
     canvas,
     antialias: false, // el bloom ya suaviza los bordes; ahorra mucho en pantallas grandes
     alpha: true,
-    powerPreference: 'high-performance',
+    powerPreference: useBloom ? 'high-performance' : 'low-power',
   });
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -196,15 +207,20 @@ function initHeroScene() {
   const particles = buildParticleField();
   scene.add(particles);
 
-  const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(pixelRatio());
-  composer.addPass(new RenderPass(scene, camera));
-  // el bloom se calcula a media resolución: idéntico a la vista, 4x más barato
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.9, 0.6, 0.15
-  );
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
+  let composer = null;
+  let bloomPass = null;
+  if (useBloom) {
+    composer = new EffectComposer(renderer);
+    composer.setPixelRatio(pixelRatio());
+    composer.addPass(new RenderPass(scene, camera));
+    // el bloom se calcula a media resolución: idéntico a la vista, 4x más barato
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.9, 0.6, 0.15
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  }
+  const render = () => (composer ? composer.render() : renderer.render(scene, camera));
 
   const pointerTarget = { x: 0, y: 0 };
   const pointerCurrent = { x: 0, y: 0 };
@@ -262,7 +278,7 @@ function initHeroScene() {
     }
     orbitRig.scale.setScalar(baseScale * (0.6 + 0.4 * intro));
 
-    composer.render();
+    render();
   });
 
   onResize(() => {
@@ -272,9 +288,11 @@ function initHeroScene() {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h);
-    composer.setPixelRatio(pixelRatio());
-    composer.setSize(w, h);
-    bloomPass.setSize(w / 2, h / 2);
+    if (composer) {
+      composer.setPixelRatio(pixelRatio());
+      composer.setSize(w, h);
+      bloomPass.setSize(w / 2, h / 2);
+    }
     placeSubject();
   });
 }
@@ -306,7 +324,7 @@ function buildFallbackCreature() {
 }
 
 function buildParticleField() {
-  const count = isSmallScreen ? 160 : 300;
+  const count = isLowPower ? 140 : 300;
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
     positions[i * 3] = (Math.random() - 0.5) * 14;
@@ -324,45 +342,19 @@ function buildParticleField() {
    2. MAPA DE DATOS — globo 3D interactivo con pines clicables
    ========================================================= */
 
-// Contenido de ejemplo por ubicación — reemplaza foto/descr. con datos reales.
+// Puntos de referencia pública (no son convenios): los textos viven en i18n.js.
 const PIN_DATA = [
-  { id: 'bogota', lat: 4.71, lon: -74.07, location: 'Bogotá, Colombia',
-    title: 'Bancos de criptobiosis', researcher: 'Laboratorio de Extremófilos, UNAL',
-    description: 'Catalogación de tardígrados andinos y su tolerancia a ciclos extremos de deshidratación en páramo.',
-    photo: 'https://picsum.photos/seed/retardinasq-bogota/480/320' },
-  { id: 'cdmx', lat: 19.43, lon: -99.13, location: 'Ciudad de México, México',
-    title: 'Secuenciación de proteínas Dsup', researcher: 'Instituto de Biotecnología, UNAM',
-    description: 'Aislamiento de proteínas protectoras de ADN para el desarrollo de bioconservantes estables.',
-    photo: 'https://picsum.photos/seed/retardinasq-cdmx/480/320' },
-  { id: 'saopaulo', lat: -23.55, lon: -46.63, location: 'São Paulo, Brasil',
-    title: 'Modelos de tolerancia térmica', researcher: 'Centro de Ciencias Ambientales, USP',
-    description: 'Simulación de resistencia a calor extremo aplicada al diseño de cultivos más resilientes.',
-    photo: 'https://picsum.photos/seed/retardinasq-saopaulo/480/320' },
-  { id: 'londres', lat: 51.51, lon: -0.13, location: 'Londres, Reino Unido',
-    title: 'Radiación y reparación de ADN', researcher: 'Grupo de Biología Molecular, Imperial College',
-    description: 'Estudio de los mecanismos de reparación genética tras exposición a radiación ionizante.',
-    photo: 'https://picsum.photos/seed/retardinasq-londres/480/320' },
-  { id: 'berlin', lat: 52.52, lon: 13.40, location: 'Berlín, Alemania',
-    title: 'Criopreservación de tejidos', researcher: 'Instituto Max Planck de Bioquímica',
-    description: 'Aplicación de mecanismos de anhidrobiosis a la conservación de tejidos biológicos sin refrigeración.',
-    photo: 'https://picsum.photos/seed/retardinasq-berlin/480/320' },
-  { id: 'nairobi', lat: -1.29, lon: 36.82, location: 'Nairobi, Kenia',
-    title: 'Resiliencia agrícola', researcher: 'Centro de Investigación Agrícola de África Oriental',
-    description: 'Transferencia de mecanismos de tolerancia a sequía hacia variedades de cultivo locales.',
-    photo: 'https://picsum.photos/seed/retardinasq-nairobi/480/320' },
-  { id: 'delhi', lat: 28.61, lon: 77.21, location: 'Nueva Delhi, India',
-    title: 'Genómica comparada', researcher: 'Instituto Indio de Ciencia',
-    description: 'Comparación genómica entre especies de tardígrados de distintos microhábitats extremos.',
-    photo: 'https://picsum.photos/seed/retardinasq-delhi/480/320' },
-  { id: 'tokio', lat: 35.68, lon: 139.69, location: 'Tokio, Japón',
-    title: 'Vacío y estrés oxidativo', researcher: 'Universidad de Tokio, Facultad de Ciencias',
-    description: 'Efectos de la exposición al vacío espacial sobre las vías de estrés oxidativo celular.',
-    photo: 'https://picsum.photos/seed/retardinasq-tokio/480/320' },
-  { id: 'sidney', lat: -33.87, lon: 151.21, location: 'Sídney, Australia',
-    title: 'Biodiversidad de extremófilos', researcher: 'CSIRO, División de Ciencias Ambientales',
-    description: 'Muestreo de tardígrados en ambientes costeros e intermareales del Pacífico sur.',
-    photo: 'https://picsum.photos/seed/retardinasq-sidney/480/320' },
-];
+  { id: 'bogota', lat: 4.71, lon: -74.07 },
+  { id: 'cdmx', lat: 19.43, lon: -99.13 },
+  { id: 'saopaulo', lat: -23.55, lon: -46.63 },
+  { id: 'londres', lat: 51.51, lon: -0.13 },
+  { id: 'berlin', lat: 52.52, lon: 13.40 },
+  { id: 'nairobi', lat: -1.29, lon: 36.82 },
+  { id: 'delhi', lat: 28.61, lon: 77.21 },
+  { id: 'tokio', lat: 35.68, lon: 139.69 },
+  { id: 'sidney', lat: -33.87, lon: 151.21 },
+].map((pin) => ({ ...pin, photo: `https://picsum.photos/seed/retardinasq-${pin.id}/480/320` }));
+const pinText = (id, field) => t(`pin.${id}.${field}`);
 
 // Si los pines no caen sobre los continentes, ajusta este offset (grados).
 const LON_OFFSET_DEG = 0;
@@ -399,7 +391,9 @@ function initGlobeScene() {
 
   const GLOBE_RADIUS = 2;
   const PIN_RADIUS = GLOBE_RADIUS * 1.01;
-  const DEFAULT_DISTANCE = 5.6;
+  const BASE_DISTANCE = 5.6;
+  // en pantallas angostas (celular) la cámara se aleja para que el globo quepa entero
+  let DEFAULT_DISTANCE = BASE_DISTANCE;
   const ZOOM_DISTANCE = 3.2;
   const BASE_PIN_COLOR = new THREE.Color(0x3bff8c);
   const HOVER_PIN_COLOR = new THREE.Color(0xf2fff7);
@@ -454,15 +448,19 @@ function initGlobeScene() {
   }
 
   function setupRenderer() {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({
+      canvas, antialias: !useBloom, alpha: true, powerPreference: useBloom ? 'high-performance' : 'low-power',
+    });
     renderer.setPixelRatio(pixelRatio());
     renderer.setClearColor(0x000000, 0);
-    composer = new EffectComposer(renderer);
-    composer.setPixelRatio(pixelRatio());
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.5, 0.2);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
+    if (useBloom) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(pixelRatio());
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.5, 0.2);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    }
     sizeRendererToCanvas();
   }
 
@@ -472,11 +470,15 @@ function initGlobeScene() {
     const h = canvas.clientHeight || 1;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    DEFAULT_DISTANCE = BASE_DISTANCE * Math.max(1, 1.2 / Math.max(camera.aspect, 0.55));
+    if (!interactionLocked && !cameraAnim) camera.position.set(0, 0, DEFAULT_DISTANCE);
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(pixelRatio());
-    composer.setSize(w, h);
-    bloomPass.setSize(w / 2, h / 2);
+    if (composer) {
+      composer.setPixelRatio(pixelRatio());
+      composer.setSize(w, h);
+      bloomPass.setSize(w / 2, h / 2);
+    }
   }
 
   // El modelo del globo solo se pide cuando el usuario se acerca a
@@ -544,6 +546,7 @@ function initGlobeScene() {
   const dragVelocity = { x: 0, y: 0 };
   let interactionLocked = false;
   let hoveredId = null;
+  let dragDistance = 0;
 
   function pickPin(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
@@ -555,9 +558,13 @@ function initGlobeScene() {
   }
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Ratón: clic derecho + arrastrar. Táctil: deslizar de lado con un dedo
+  // (touch-action: pan-y deja que el desplazamiento vertical siga funcionando).
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 2 || interactionLocked) return;
+    if (interactionLocked) return;
+    if (e.pointerType === 'mouse' && e.button !== 2) return;
     isDragging = true;
+    dragDistance = 0;
     lastX = e.clientX;
     lastY = e.clientY;
     dragVelocity.x = 0;
@@ -569,18 +576,21 @@ function initGlobeScene() {
   window.addEventListener('pointermove', (e) => {
     if (!isDragging) return;
     const ROTATE_SPEED = 0.006;
+    dragDistance += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
     dragVelocity.x = (e.clientX - lastX) * ROTATE_SPEED;
-    dragVelocity.y = (e.clientY - lastY) * ROTATE_SPEED;
+    dragVelocity.y = e.pointerType === 'mouse' ? (e.clientY - lastY) * ROTATE_SPEED : 0;
     lastX = e.clientX;
     lastY = e.clientY;
     globeGroup.rotation.y += dragVelocity.x;
     globeGroup.rotation.x = clamp(globeGroup.rotation.x + dragVelocity.y, -1.2, 1.2);
   }, { passive: true });
-  window.addEventListener('pointerup', () => {
+  const endDrag = () => {
     if (!isDragging) return;
     isDragging = false;
     canvas.style.cursor = 'default';
-  });
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
 
   // brillo ambiental que sigue al cursor (solo transform, sin repintar)
   const glowTarget = { x: 0.5, y: 0.5 };
@@ -615,7 +625,7 @@ function initGlobeScene() {
       const id = hit.object.userData.pinId;
       if (id !== hoveredId) {
         hoveredId = id;
-        tooltip.textContent = PIN_DATA.find((p) => p.id === id).location;
+        tooltip.textContent = pinText(id, 'location');
       }
       canvas.style.cursor = 'pointer';
       tooltip.style.transform = `translate3d(${lastPointer.x - lastPointer.left}px, ${lastPointer.y - lastPointer.top}px, 0)`;
@@ -629,6 +639,8 @@ function initGlobeScene() {
 
   canvas.addEventListener('click', (e) => {
     if (interactionLocked || isDragging) return;
+    // un deslizamiento táctil no cuenta como toque sobre un pin
+    if (dragDistance > 10) { dragDistance = 0; return; }
     const hit = pickPin(e.clientX, e.clientY);
     if (!hit) return;
     const pinId = hit.object.userData.pinId;
@@ -704,7 +716,8 @@ function initGlobeScene() {
       rec.ring.material.opacity = (0.55 + rec.hover * 0.3) * (1 - pulse * 0.7);
     });
 
-    composer.render();
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
   });
 
   onResize(sizeRendererToCanvas);
@@ -729,6 +742,17 @@ function initPinModal() {
 
   let lastFocused = null;
   let isOpen = false;
+  let currentPin = null;
+
+  function fillText() {
+    if (!currentPin) return;
+    photoEl.alt = pinText(currentPin, 'title');
+    locationEl.textContent = pinText(currentPin, 'location');
+    titleEl.textContent = pinText(currentPin, 'title');
+    researcherEl.textContent = t('pin.note');
+    descriptionEl.textContent = pinText(currentPin, 'desc');
+  }
+  onLangChange(fillText);
 
   photoEl.addEventListener('load', () => photoEl.classList.add('is-loaded'));
 
@@ -738,11 +762,8 @@ function initPinModal() {
 
     photoEl.classList.remove('is-loaded');
     photoEl.src = pin.photo;
-    photoEl.alt = pin.title;
-    locationEl.textContent = pin.location;
-    titleEl.textContent = pin.title;
-    researcherEl.textContent = pin.researcher;
-    descriptionEl.textContent = pin.description;
+    currentPin = pin.id;
+    fillText();
 
     lastFocused = document.activeElement;
     isOpen = true;
@@ -778,11 +799,13 @@ function openPinModal(pinId) {
    ========================================================= */
 
 // Parte cada título en palabras con máscara para que suban una tras otra.
-function splitTitles() {
-  document.querySelectorAll('[data-split]').forEach((el) => {
-    const words = el.textContent.trim().split(/\s+/);
-    el.setAttribute('aria-label', el.textContent.trim());
-    el.textContent = '';
+function splitTitle(el, text) {
+  const clean = text.trim();
+  const words = clean.split(/\s+/);
+  el.dataset.splitText = clean;
+  el.setAttribute('aria-label', clean);
+  el.textContent = '';
+  {
     words.forEach((word, i) => {
       const mask = document.createElement('span');
       mask.className = 'split-mask';
@@ -795,6 +818,13 @@ function splitTitles() {
       el.appendChild(mask);
       if (i < words.length - 1) el.appendChild(document.createTextNode(' '));
     });
+  }
+}
+window.__splitTitle = splitTitle;
+
+function splitTitles() {
+  document.querySelectorAll('[data-split]').forEach((el) => {
+    if (el.dataset.splitText === undefined) splitTitle(el, el.textContent);
     // el título se revela con su bloque padre si lo tiene
     if (!el.closest('[data-reveal]')) el.setAttribute('data-reveal', '');
   });
@@ -804,31 +834,43 @@ function setupStagger() {
   document.querySelectorAll('[data-stagger]').forEach((group) => {
     Array.from(group.children).forEach((child, i) => child.style.setProperty('--i', i));
   });
-  document.querySelectorAll('[data-type-lines] code').forEach((code) => {
-    // envuelve cada línea del terminal para que aparezcan escritas en orden
-    const lines = code.innerHTML.split('\n');
-    code.innerHTML = lines
+  renderTerminal();
+}
+
+// envuelve cada línea del terminal para que aparezcan escritas en orden
+function renderTerminal() {
+  document.querySelectorAll('[data-terminal]').forEach((code) => {
+    code.innerHTML = t('terminal.code').split('\n')
       .map((line, i) => `<span class="type-line" style="--i:${i}">${line || ' '}</span>`)
       .join('\n');
   });
 }
 
-const formatNumber = new Intl.NumberFormat('es-CO');
+const formatNumber = (n) => new Intl.NumberFormat(getLang().locale).format(n);
+
+function refreshCounts() {
+  document.querySelectorAll('[data-count]').forEach((el) => {
+    if (el.dataset.counting) return;
+    el.textContent = (el.dataset.prefix || '') + formatNumber(Number(el.dataset.count));
+  });
+}
 
 function animateCount(el) {
   const target = Number(el.dataset.count);
   if (!Number.isFinite(target)) return;
+  const prefix = el.dataset.prefix || '';
   if (prefersReducedMotion) {
-    el.textContent = formatNumber.format(target);
+    el.textContent = prefix + formatNumber(target);
     return;
   }
   const duration = 1600;
   const start = performance.now();
-  el.textContent = '0';
+  el.dataset.counting = '1';
+  el.textContent = prefix + '0';
   const stop = onFrame((now) => {
     const p = clamp((now - start) / duration, 0, 1);
-    el.textContent = formatNumber.format(Math.round(target * easeOutCubic(p)));
-    if (p >= 1) stop();
+    el.textContent = prefix + formatNumber(Math.round(target * easeOutCubic(p)));
+    if (p >= 1) { stop(); delete el.dataset.counting; }
   });
 }
 
@@ -988,7 +1030,7 @@ function showToast(message, variant = 'info', duration = 4500) {
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'toast-close';
-  closeBtn.setAttribute('aria-label', 'Cerrar notificación');
+  closeBtn.setAttribute('aria-label', t('toast.close'));
   closeBtn.textContent = '✕';
 
   toast.append(icon, text, closeBtn);
@@ -1039,17 +1081,17 @@ function initDropzone() {
   function acceptFile(file) {
     const extension = file.name.split('.').pop().toLowerCase();
     if (!ALLOWED_EXTENSIONS.includes(extension)) {
-      showToast('Formato no compatible. Usa PDF, Word o imagen.', 'error');
+      showToast(t('toast.badFormat'), 'error');
       dropzone.classList.add('is-shake');
       return;
     }
     if (file.size > MAX_SIZE_BYTES) {
-      showToast(`"${file.name}" supera el límite de 10 MB.`, 'error');
+      showToast(t('toast.tooBig', { name: file.name }), 'error');
       dropzone.classList.add('is-shake');
       return;
     }
     showFile(file);
-    showToast(`Archivo listo: ${file.name}`, 'success');
+    showToast(t('toast.fileReady', { name: file.name }), 'success');
   }
   dropzone.addEventListener('animationend', () => dropzone.classList.remove('is-shake'));
 
@@ -1125,9 +1167,7 @@ function initCollaboratorForm() {
 
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email);
     if (!payload.fullName || !emailOk || !payload.institution || !payload.collaborationType || !payload.termsAccepted) {
-      statusEl.textContent = !emailOk && payload.email
-        ? 'Revisa el correo electrónico.'
-        : 'Completa todos los campos y acepta los términos.';
+      statusEl.textContent = !emailOk && payload.email ? t('form.errEmail') : t('form.errFields');
       statusEl.className = 'form-status is-error';
       form.classList.remove('is-shake');
       void form.offsetWidth; // reinicia la animación
@@ -1137,7 +1177,7 @@ function initCollaboratorForm() {
 
     submitBtn.disabled = true;
     submitBtn.classList.add('is-loading');
-    submitLabel.textContent = 'Enviando…';
+    submitLabel.textContent = t('form.sending');
     statusEl.textContent = '';
 
     try {
@@ -1148,19 +1188,19 @@ function initCollaboratorForm() {
       });
       if (!response.ok) throw new Error(`Respuesta ${response.status}`);
 
-      statusEl.textContent = 'Solicitud enviada. Te contactaremos pronto.';
+      statusEl.textContent = t('form.ok');
       statusEl.className = 'form-status is-success';
-      showToast('Solicitud enviada correctamente.', 'success');
+      showToast(t('toast.ok'), 'success');
       form.reset();
       if (window.__resetDropzone) window.__resetDropzone();
     } catch {
-      statusEl.textContent = 'No pudimos enviar el formulario. Intenta de nuevo.';
+      statusEl.textContent = t('form.fail');
       statusEl.className = 'form-status is-error';
-      showToast('Sin conexión con el servidor. Intenta de nuevo.', 'error');
+      showToast(t('toast.fail'), 'error');
     } finally {
       submitBtn.disabled = false;
       submitBtn.classList.remove('is-loading');
-      submitLabel.textContent = 'Enviar solicitud';
+      submitLabel.textContent = t('form.submit');
     }
   });
   form.addEventListener('animationend', () => form.classList.remove('is-shake'));
@@ -1206,18 +1246,14 @@ function initChatWidget() {
   }
 
   // Respuestas de ejemplo — sustituye handleUserMessage() por tu backend/LLM.
-  const CANNED_REPLIES = [
-    'Gracias por escribir. Un miembro del equipo de RetardinasQ revisará tu mensaje pronto.',
-    'Buena pregunta — la anotamos para nuestro equipo de investigación.',
-    'Mientras tanto, la sección "Impacto real" tiene más contexto sobre nuestras líneas de trabajo.',
-  ];
+  const CANNED_REPLIES = ['chat.reply1', 'chat.reply2', 'chat.reply3'];
   let replyIndex = 0;
 
   function handleUserMessage() {
     showTyping();
     setTimeout(() => {
       hideTyping();
-      addBubble(CANNED_REPLIES[replyIndex % CANNED_REPLIES.length], 'bot');
+      addBubble(t(CANNED_REPLIES[replyIndex % CANNED_REPLIES.length]), 'bot');
       replyIndex += 1;
     }, 900 + Math.random() * 500);
   }
@@ -1271,7 +1307,7 @@ function initChatWidget() {
     isOpen = true;
 
     if (!messagesEl.children.length) {
-      addBubble('Hola. Soy el asistente de RetardinasQ. ¿En qué puedo ayudarte?', 'bot');
+      addBubble(t('chat.greeting'), 'bot');
     }
     setTimeout(() => input.focus({ preventScroll: true }), 200);
   }
@@ -1328,6 +1364,7 @@ function initSmoothScroll() {
       const target = document.querySelector(hash);
       if (!target) return;
       e.preventDefault();
+      if (window.__closeMobileMenu) window.__closeMobileMenu();
       lenis.scrollTo(target, {
         offset: hash === '#top' ? 0 : -72,
         duration: 1.3,
@@ -1340,9 +1377,156 @@ function initSmoothScroll() {
 }
 
 /* =========================================================
+   9. IDIOMAS, MENÚ MÓVIL Y PISTAS DEL GLOBO
+   ========================================================= */
+function renderGlobeHints() {
+  const touch = isCoarse || !canHover;
+  document.querySelectorAll('[data-globe-hint]').forEach((el) => {
+    const kind = el.dataset.globeHint; // drag | click
+    el.innerHTML = t(`globe.hint.${kind}${touch ? 'Touch' : ''}`);
+  });
+}
+
+function initLanguageSwitch() {
+  document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => setLang(btn.dataset.langBtn));
+  });
+}
+
+function initMobileMenu() {
+  const toggle = document.getElementById('menu-toggle');
+  const menu = document.getElementById('mobile-menu');
+  const header = document.getElementById('site-header');
+  if (!toggle || !menu) return;
+
+  let open = false;
+  function setOpen(next) {
+    open = next;
+    toggle.setAttribute('aria-expanded', String(open));
+    menu.setAttribute('aria-hidden', String(!open));
+    menu.classList.toggle('is-open', open);
+    header?.classList.toggle('menu-open', open);
+  }
+  window.__closeMobileMenu = () => open && setOpen(false);
+
+  toggle.addEventListener('click', () => setOpen(!open));
+  menu.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) setOpen(false); });
+  window.matchMedia('(min-width: 768px)').addEventListener('change', (e) => { if (e.matches) setOpen(false); });
+}
+
+/* =========================================================
+   10. CURSOR — un tardígrado pequeño que camina tras el ratón
+   ========================================================= */
+const TARDIGRADE_SVG = `
+<svg viewBox="0 0 64 40" width="44" height="28" aria-hidden="true">
+  <g class="tc-legs" stroke="#3bff8c" stroke-width="3.2" stroke-linecap="round" fill="none">
+    <path class="tc-leg tc-a" d="M18 12 L15 4" />
+    <path class="tc-leg tc-b" d="M28 11 L27 3" />
+    <path class="tc-leg tc-a" d="M38 11 L39 3" />
+    <path class="tc-leg tc-b" d="M47 13 L51 6" />
+    <path class="tc-leg tc-b" d="M18 28 L15 36" />
+    <path class="tc-leg tc-a" d="M28 29 L27 37" />
+    <path class="tc-leg tc-b" d="M38 29 L39 37" />
+    <path class="tc-leg tc-a" d="M47 27 L51 34" />
+  </g>
+  <path d="M10 20 C10 11 20 8 32 8 C45 8 56 12 58 20 C56 28 45 32 32 32 C20 32 10 29 10 20 Z"
+        fill="#0d2618" stroke="#3bff8c" stroke-width="2" />
+  <path d="M22 10 C20 16 20 24 22 30 M32 8.5 C30 15 30 25 32 31.5 M42 9.5 C40 16 40 24 42 30.5"
+        stroke="#3bff8c" stroke-opacity="0.45" stroke-width="1.4" fill="none" />
+  <circle cx="53" cy="17" r="1.6" fill="#b8ffd6" />
+  <circle cx="53" cy="23" r="1.6" fill="#b8ffd6" />
+  <circle cx="59" cy="20" r="1.4" fill="#3bff8c" />
+</svg>`;
+
+function initTardigradeCursor() {
+  if (!canHover || prefersReducedMotion) return;
+
+  const dot = document.createElement('div');
+  dot.className = 'tc-dot';
+  const critter = document.createElement('div');
+  critter.className = 'tc-critter';
+  critter.innerHTML = TARDIGRADE_SVG;
+  document.body.append(critter, dot);
+  document.documentElement.classList.add('has-tardi-cursor');
+
+  const INTERACTIVE = 'a, button, [role="button"], label, select, summary, .lang-btn';
+  const TEXT_INPUT = 'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea';
+
+  const target = { x: -100, y: -100 };
+  const pos = { x: -100, y: -100 };
+  let angle = 0;
+  let visible = false;
+  let hovering = false;
+  let walking = false;
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    target.x = e.clientX;
+    target.y = e.clientY;
+    dot.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    if (!visible) {
+      visible = true;
+      pos.x = target.x - 30;
+      pos.y = target.y;
+      document.documentElement.classList.add('tc-visible');
+    }
+    const el = e.target instanceof Element ? e.target : null;
+    const over = !!el && (el.closest(INTERACTIVE) || el.style?.cursor === 'pointer');
+    if (over !== hovering) {
+      hovering = over;
+      critter.classList.toggle('is-hover', hovering);
+      dot.classList.toggle('is-hover', hovering);
+    }
+    const typing = !!el && !!el.closest(TEXT_INPUT);
+    document.documentElement.classList.toggle('tc-typing', typing);
+  }, { passive: true });
+
+  document.addEventListener('pointerleave', () => {
+    visible = false;
+    document.documentElement.classList.remove('tc-visible');
+  });
+  window.addEventListener('pointerdown', () => critter.classList.add('is-press'), { passive: true });
+  window.addEventListener('pointerup', () => critter.classList.remove('is-press'), { passive: true });
+
+  // Camina hacia el punto, sin pisarlo: se queda a unos px detrás del cursor.
+  const FOLLOW_GAP = 26;
+  onFrame(() => {
+    if (!visible) return;
+    const dx = target.x - pos.x;
+    const dy = target.y - pos.y;
+    const dist = Math.hypot(dx, dy);
+    const moving = dist > FOLLOW_GAP + 1.5;
+    if (moving) {
+      const step = (dist - FOLLOW_GAP) * 0.16;
+      pos.x += (dx / dist) * step;
+      pos.y += (dy / dist) * step;
+      const targetAngle = Math.atan2(dy, dx);
+      let diff = targetAngle - angle;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      angle += diff * 0.2;
+    }
+    if (moving !== walking) {
+      walking = moving;
+      critter.classList.toggle('is-walking', walking);
+    }
+    critter.style.transform =
+      `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) rotate(${angle.toFixed(3)}rad)`;
+  });
+}
+
+/* =========================================================
    INIT
    ========================================================= */
 document.getElementById('year').textContent = new Date().getFullYear();
+
+applyTranslations();
+renderGlobeHints();
+onLangChange(() => {
+  renderTerminal();
+  refreshCounts();
+  renderGlobeHints();
+});
 
 initLoader();
 lenisInstance = initSmoothScroll();
@@ -1356,3 +1540,6 @@ initMicroInteractions();
 initDropzone();
 initCollaboratorForm();
 initChatWidget();
+initLanguageSwitch();
+initMobileMenu();
+initTardigradeCursor();

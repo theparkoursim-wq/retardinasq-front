@@ -9,5 +9,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     assetsInlineLimit: 0,
+    // three.js va en su propio archivo: cambia poco y el navegador lo deja en caché
+    rollupOptions: {
+      output: {
+        manualChunks: { three: ['three'] },
+      },
+    },
   },
 });

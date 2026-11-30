@@ -4,16 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RetardinasQ — Resiliencia sin límites</title>
-  <meta name="description" content="RetardinasQ estudia la biología de los tardígrados para adelantar la biotecnología, la ciencia de la vida y la resiliencia climática." />
+  <meta name="description" content="RetardinasQ es un proyecto creado por dos estudiantes, sin ánimo de lucro, que divulga la biología de los tardígrados." />
   <meta name="theme-color" content="#050706" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- el tardigrado del hero empieza a bajar a la vez que el HTML -->
+  <link rel="preload" href="/models/tardigrade.glb" as="fetch" type="model/gltf-binary" crossorigin>
+  <!-- fuentes sin bloquear el primer pintado -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
 </head>
 <body class="bg-void font-body text-ink-soft antialiased selection:bg-neon/30 selection:text-white">
 
-  <a href="#impacto" class="skip-link">Saltar al contenido</a>
+  <a href="#impacto" class="skip-link" data-i18n="skip">Saltar al contenido</a>
 
   <!-- LOADER: pantalla de carga inicial mientras cargan los recursos 3D -->
   <div id="loader" class="loader" role="status" aria-live="polite">
@@ -39,21 +43,43 @@
       </a>
 
       <ul class="hidden md:flex items-center gap-8 text-sm text-ink-muted">
-        <li><a href="#impacto" class="nav-link" data-nav="impacto">Impacto</a></li>
-        <li><a href="#metodo" class="nav-link" data-nav="metodo">Método</a></li>
-        <li><a href="#mapa" class="nav-link" data-nav="mapa">Alcance</a></li>
-        <li><a href="#colaborar" class="nav-link" data-nav="colaborar">Colaborar</a></li>
+        <li><a href="#impacto" class="nav-link" data-nav="impacto" data-i18n="nav.impacto">Impacto</a></li>
+        <li><a href="#metodo" class="nav-link" data-nav="metodo" data-i18n="nav.metodo">Método</a></li>
+        <li><a href="#mapa" class="nav-link" data-nav="mapa" data-i18n="nav.mapa">Mapa</a></li>
+        <li><a href="#colaborar" class="nav-link" data-nav="colaborar" data-i18n="nav.colaborar">Colaborar</a></li>
       </ul>
 
-      <a href="#colaborar" class="btn btn-ghost btn-sm">
-        Únete
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-      </a>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="lang-switch" role="group" data-i18n-attr="aria-label:nav.lang" aria-label="Idioma">
+          <button type="button" class="lang-btn" data-lang-btn="es" title="Español">ES</button>
+          <button type="button" class="lang-btn" data-lang-btn="es-ES" title="Castellano">CAS</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" title="English">EN</button>
+        </div>
+
+        <a href="#colaborar" class="btn btn-ghost btn-sm nav-join">
+          <span data-i18n="nav.join">Únete</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+
+        <button type="button" id="menu-toggle" class="menu-toggle md:hidden" aria-expanded="false" aria-controls="mobile-menu" data-i18n-attr="aria-label:nav.menu" aria-label="Abrir menú">
+          <span></span><span></span>
+        </button>
+      </div>
     </nav>
+
+    <!-- menú para celular y tablet -->
+    <div id="mobile-menu" class="mobile-menu md:hidden" aria-hidden="true">
+      <ul>
+        <li><a href="#impacto" data-i18n="nav.impacto">Impacto</a></li>
+        <li><a href="#metodo" data-i18n="nav.metodo">Método</a></li>
+        <li><a href="#mapa" data-i18n="nav.mapa">Mapa</a></li>
+        <li><a href="#colaborar" data-i18n="nav.colaborar">Colaborar</a></li>
+      </ul>
+    </div>
   </header>
 
   <!-- HERO -->
-  <section id="top" class="relative h-screen min-h-[680px] overflow-hidden">
+  <section id="top" class="hero relative overflow-hidden">
     <canvas id="tardigrade-canvas" class="hero-canvas absolute inset-0 h-full w-full"></canvas>
 
     <!-- legibilidad sobre la escena 3D -->
@@ -62,24 +88,22 @@
     <div id="hero-content" class="hero-content relative z-10 mx-auto flex h-full max-w-page flex-col justify-center px-6 pt-16">
       <a href="#metodo" class="pill hero-in" style="--d:0ms">
         <span class="pill-dot" aria-hidden="true"></span>
-        Organismos extremófilos · investigación aplicada
+        <span data-i18n="hero.pill">Proyecto estudiantil · sin ánimo de lucro</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="text-neon" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
       </a>
 
-      <h1 class="hero-title mt-8 max-w-[11ch] text-white hero-in" style="--d:80ms">
+      <h1 class="hero-title mt-8 max-w-[11ch] text-white hero-in" style="--d:80ms" data-i18n-html="hero.title">
         Resiliencia <em class="text-neon-pale">sin límites</em>
       </h1>
 
-      <p class="mt-7 max-w-[34rem] text-ink-muted text-lg leading-relaxed hero-in" style="--d:160ms">
+      <p class="mt-7 max-w-[34rem] text-ink-muted text-base sm:text-lg leading-relaxed hero-in" style="--d:160ms" data-i18n="hero.lead">
         Los tardígrados sobreviven al vacío, la radiación y la deshidratación total.
-        Traducimos esa biología a soluciones reales en biotecnología, medicina y
-        adaptación climática.
       </p>
 
       <div class="mt-10 flex flex-wrap items-center gap-3 hero-in" style="--d:240ms">
-        <a href="#colaborar" class="btn btn-primary" data-magnetic><span>Sé parte del futuro</span></a>
+        <a href="#colaborar" class="btn btn-primary" data-magnetic><span data-i18n="hero.cta1">Sé parte del futuro</span></a>
         <a href="#impacto" class="btn btn-ghost" data-magnetic>
-          Ver el impacto
+          <span data-i18n="hero.cta2">Ver el impacto</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         </a>
       </div>
@@ -89,20 +113,20 @@
     <div class="hidden md:block absolute bottom-0 inset-x-0 z-10 border-t border-line bg-void/40 backdrop-blur-md hero-in" style="--d:360ms">
       <dl class="mx-auto max-w-page grid grid-cols-2 md:grid-cols-4" data-hero-facts>
         <div class="fact">
-          <dt>temperatura mínima</dt>
+          <dt data-i18n="fact.1">temperatura mínima</dt>
           <dd>−272 °C</dd>
         </div>
         <div class="fact">
-          <dt>temperatura máxima</dt>
+          <dt data-i18n="fact.2">temperatura máxima</dt>
           <dd>+150 °C</dd>
         </div>
         <div class="fact">
-          <dt>radiación tolerada</dt>
+          <dt data-i18n="fact.3">radiación tolerada</dt>
           <dd>5.000 Gy</dd>
         </div>
         <div class="fact">
-          <dt>sin agua, en latencia</dt>
-          <dd>30 años</dd>
+          <dt data-i18n="fact.4">sin agua, en latencia</dt>
+          <dd data-i18n="fact.4v">30 años</dd>
         </div>
       </dl>
     </div>
@@ -113,13 +137,9 @@
     <section id="impacto" class="section">
       <div class="mx-auto max-w-page px-6">
         <div class="section-head" data-reveal>
-          <p class="eyebrow">01 — Impacto</p>
-          <h2 class="section-title" data-split>Impacto real</h2>
-          <p class="section-lead">
-            Cada línea de investigación parte de una pregunta concreta: qué le permite
-            a un tardígrado sobrevivir a lo que ningún otro organismo resiste, y cómo
-            aplicamos esa respuesta fuera del laboratorio.
-          </p>
+          <p class="eyebrow" data-i18n="impacto.eyebrow">01 — Impacto</p>
+          <h2 class="section-title" data-split data-i18n="impacto.title">Impacto real</h2>
+          <p class="section-lead" data-i18n="impacto.lead"></p>
         </div>
 
         <div class="cell-grid mt-16 md:grid-cols-3" data-reveal data-stagger>
@@ -134,15 +154,12 @@
               </span>
               <span class="cell-index">L-01</span>
             </div>
-            <h3 class="cell-title">Biotecnología</h3>
-            <p class="cell-text">
-              Aislamos las proteínas de desecación (Dsup, CAHS) que protegen el ADN
-              de los tardígrados para diseñar bioconservantes estables sin refrigeración.
-            </p>
+            <h3 class="cell-title" data-i18n="card1.title">Biotecnología</h3>
+            <p class="cell-text" data-i18n="card1.text"></p>
             <ul class="tag-row">
               <li class="tag">Dsup</li>
               <li class="tag">CAHS</li>
-              <li class="tag">bioconservantes</li>
+              <li class="tag" data-i18n="card1.tag3">bioconservantes</li>
             </ul>
           </article>
 
@@ -157,14 +174,11 @@
               </span>
               <span class="cell-index">L-02</span>
             </div>
-            <h3 class="cell-title">Ciencia de la vida</h3>
-            <p class="cell-text">
-              Cartografiamos el estado de criptobiosis a nivel celular para entender
-              los límites reales de la vida y su aplicación en medicina regenerativa.
-            </p>
+            <h3 class="cell-title" data-i18n="card2.title">Ciencia de la vida</h3>
+            <p class="cell-text" data-i18n="card2.text"></p>
             <ul class="tag-row">
-              <li class="tag">criptobiosis</li>
-              <li class="tag">medicina regenerativa</li>
+              <li class="tag" data-i18n="card2.tag1">criptobiosis</li>
+              <li class="tag" data-i18n="card2.tag2">medicina regenerativa</li>
             </ul>
           </article>
 
@@ -178,14 +192,11 @@
               </span>
               <span class="cell-index">L-03</span>
             </div>
-            <h3 class="cell-title">Cambio climático</h3>
-            <p class="cell-text">
-              Modelamos cultivos resistentes a sequía y calor extremo inspirados en
-              los mecanismos de tolerancia térmica de especies extremófilas.
-            </p>
+            <h3 class="cell-title" data-i18n="card3.title">Cambio climático</h3>
+            <p class="cell-text" data-i18n="card3.text"></p>
             <ul class="tag-row">
-              <li class="tag">sequía</li>
-              <li class="tag">tolerancia térmica</li>
+              <li class="tag" data-i18n="card3.tag1">sequía</li>
+              <li class="tag" data-i18n="card3.tag2">tolerancia térmica</li>
             </ul>
           </article>
         </div>
@@ -196,34 +207,30 @@
     <section id="metodo" class="section">
       <div class="mx-auto max-w-page px-6 grid gap-14 lg:grid-cols-[1fr_1.15fr] lg:items-center">
         <div data-reveal>
-          <p class="eyebrow">02 — Método</p>
-          <h2 class="section-title" data-split>Cada muestra, trazable</h2>
-          <p class="section-lead">
-            Recolectamos tardígrados en musgos, páramos y costas, los llevamos al
-            estado de latencia y medimos qué sobrevive. Cada ejemplar queda
-            registrado con su origen, su condición y su resultado.
-          </p>
+          <p class="eyebrow" data-i18n="metodo.eyebrow">02 — Método</p>
+          <h2 class="section-title" data-split data-i18n="metodo.title">Cada muestra, trazable</h2>
+          <p class="section-lead" data-i18n="metodo.lead"></p>
 
           <ol class="steps mt-10" data-reveal data-stagger>
             <li class="step">
               <span class="step-n">01</span>
               <div>
-                <p class="step-title">Recolección</p>
-                <p class="step-text">Musgo y líquenes de microhábitats extremos.</p>
+                <p class="step-title" data-i18n="step1.title">Recolección</p>
+                <p class="step-text" data-i18n="step1.text">Musgo y líquenes de microhábitats extremos.</p>
               </div>
             </li>
             <li class="step">
               <span class="step-n">02</span>
               <div>
-                <p class="step-title">Estrés controlado</p>
-                <p class="step-text">Desecación, frío, calor y radiación en cámara.</p>
+                <p class="step-title" data-i18n="step2.title">Estrés controlado</p>
+                <p class="step-text" data-i18n="step2.text">Desecación, frío, calor y radiación en cámara.</p>
               </div>
             </li>
             <li class="step">
               <span class="step-n">03</span>
               <div>
-                <p class="step-title">Rehidratación y lectura</p>
-                <p class="step-text">Viabilidad, daño al ADN y proteínas expresadas.</p>
+                <p class="step-title" data-i18n="step3.title">Rehidratación y lectura</p>
+                <p class="step-text" data-i18n="step3.text">Viabilidad, daño al ADN y proteínas expresadas.</p>
               </div>
             </li>
           </ol>
@@ -233,22 +240,10 @@
         <div class="terminal" data-reveal>
           <div class="terminal-bar">
             <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="terminal-file">registro/muestra-0847.js</span>
-            <span class="status"><span class="status-dot"></span>viable</span>
+            <span class="terminal-file" data-i18n="terminal.file">registro/muestra-0847.js</span>
+            <span class="status"><span class="status-dot"></span><span data-i18n="terminal.status">viable</span></span>
           </div>
-<pre class="terminal-body" data-type-lines><code><span class="c">// páramo de Chingaza · musgo Sphagnum</span>
-<span class="k">await</span> muestra.<span class="f">registrar</span>({
-  especie:   <span class="s">"Ramazzottius varieornatus"</span>,
-  origen:    <span class="s">"bogota"</span>,
-  estado:    <span class="s">"tun"</span>,        <span class="c">// criptobiosis</span>
-  humedad:   <span class="n">0.8</span>,          <span class="c">// %</span>
-  radiacion: <span class="n">4000</span>,         <span class="c">// Gy</span>
-});
-
-<span class="c">// rehidratación · 24 h</span>
-<span class="ok">✓ viabilidad        92 %</span>
-<span class="ok">✓ integridad ADN    intacta</span>
-<span class="warn">● proteína Dsup     sobreexpresada</span></code></pre>
+<pre class="terminal-body" data-type-lines><code data-terminal></code></pre>
         </div>
       </div>
     </section>
@@ -257,47 +252,43 @@
     <section id="mapa" class="section">
       <div class="mx-auto max-w-page px-6">
         <div class="section-head" data-reveal>
-          <p class="eyebrow">03 — Alcance</p>
-          <h2 class="section-title" data-split>Alcance global</h2>
-          <p class="section-lead">
-            Colaboramos con laboratorios e instituciones que comparten muestras,
-            datos y hallazgos en distintos continentes. Toca un punto del globo
-            para ver la investigación detrás de él.
-          </p>
+          <p class="eyebrow" data-i18n="mapa.eyebrow">03 — Mapa</p>
+          <h2 class="section-title" data-split data-i18n="mapa.title">Un mapa abierto</h2>
+          <p class="section-lead" data-i18n="mapa.lead">RetardinasQ es un proyecto creado por dos estudiantes, sin ánimo de lucro.</p>
         </div>
 
         <div class="globe-frame mt-16" data-reveal>
           <div class="terminal-bar">
             <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="terminal-file">red/nodos-activos</span>
-            <span class="status"><span class="status-dot"></span>9 en línea</span>
+            <span class="terminal-file" data-i18n="globe.file">mapa/puntos-de-estudio</span>
+            <span class="status"><span class="status-dot"></span><span data-i18n="globe.status">9 puntos</span></span>
           </div>
           <div id="map-tilt" class="map-tilt relative overflow-hidden">
             <div class="map-tilt-glow" aria-hidden="true"></div>
             <canvas id="globe-canvas" class="globe-canvas"></canvas>
             <div id="globe-tooltip" class="globe-tooltip" aria-hidden="true"></div>
             <p class="globe-hint">
-              <span><kbd>clic der.</kbd> + arrastra para girar</span>
-              <span><kbd>clic</kbd> en un punto para ver el detalle</span>
+              <span data-globe-hint="drag"></span>
+              <span data-globe-hint="click"></span>
             </p>
           </div>
 
           <dl class="stats" data-reveal data-stagger>
             <div class="stat">
-              <dt>países activos</dt>
-              <dd data-count="14">14</dd>
+              <dt data-i18n="stat.1">puntos en el mapa</dt>
+              <dd data-count="9">9</dd>
             </div>
             <div class="stat">
-              <dt>laboratorios aliados</dt>
-              <dd data-count="32">32</dd>
+              <dt data-i18n="stat.2">estudiantes fundadores</dt>
+              <dd data-count="2">2</dd>
             </div>
             <div class="stat">
-              <dt>líneas de estudio</dt>
-              <dd data-count="6">6</dd>
+              <dt data-i18n="stat.3">líneas de estudio</dt>
+              <dd data-count="3">3</dd>
             </div>
             <div class="stat">
-              <dt>muestras catalogadas</dt>
-              <dd data-count="2140">2.140</dd>
+              <dt data-i18n="stat.4">especies descritas</dt>
+              <dd data-count="1300" data-prefix="+">+1.300</dd>
             </div>
           </dl>
         </div>
@@ -308,18 +299,15 @@
     <section id="colaborar" class="section">
       <div class="mx-auto max-w-page px-6 grid gap-14 lg:grid-cols-[0.9fr_1.1fr]">
         <div class="lg:pt-2" data-reveal>
-          <p class="eyebrow">04 — Colaborar</p>
-          <h2 class="section-title" data-split>Sé parte del futuro</h2>
-          <p class="section-lead">
-            Investigadores, instituciones y aliados técnicos: cuéntanos cómo quieres
-            colaborar y te contactamos.
-          </p>
+          <p class="eyebrow" data-i18n="colab.eyebrow">04 — Colaborar</p>
+          <h2 class="section-title" data-split data-i18n="colab.title">Sé parte del futuro</h2>
+          <p class="section-lead" data-i18n="colab.lead"></p>
 
           <ul class="checks mt-10" data-reveal data-stagger>
-            <li>Investigación conjunta y coautoría de publicaciones</li>
-            <li>Acceso al catálogo de muestras y sus datos</li>
-            <li>Financiamiento de líneas de estudio concretas</li>
-            <li>Difusión con colegios, museos y comunidad</li>
+            <li data-i18n="check.1"></li>
+            <li data-i18n="check.2"></li>
+            <li data-i18n="check.3"></li>
+            <li data-i18n="check.4"></li>
           </ul>
         </div>
 
@@ -327,57 +315,55 @@
           <form id="colaborador-form" class="space-y-5" novalidate data-reveal data-stagger>
             <div class="grid gap-5 sm:grid-cols-2">
               <div>
-                <label for="fullName" class="field-label">Nombre completo</label>
+                <label for="fullName" class="field-label" data-i18n="form.name">Nombre completo</label>
                 <input id="fullName" name="fullName" type="text" required autocomplete="name"
-                       class="field" placeholder="Ej. Ana Torres" />
+                       class="field" placeholder="Ej. Ana Torres" data-i18n-attr="placeholder:form.namePh" />
               </div>
 
               <div>
-                <label for="email" class="field-label">Correo electrónico</label>
+                <label for="email" class="field-label" data-i18n="form.email">Correo electrónico</label>
                 <input id="email" name="email" type="email" required autocomplete="email"
-                       class="field" placeholder="ana@institucion.edu" />
+                       class="field" placeholder="ana@correo.com" data-i18n-attr="placeholder:form.emailPh" />
               </div>
             </div>
 
             <div>
-              <label for="institution" class="field-label">Institución</label>
+              <label for="institution" class="field-label" data-i18n="form.inst">Institución o colegio</label>
               <input id="institution" name="institution" type="text" required autocomplete="organization"
-                     class="field" placeholder="Universidad, laboratorio u organización" />
+                     class="field" placeholder="Universidad, colegio u organización" data-i18n-attr="placeholder:form.instPh" />
             </div>
 
             <div>
-              <label for="collaborationType" class="field-label">Tipo de colaboración</label>
+              <label for="collaborationType" class="field-label" data-i18n="form.type">Tipo de colaboración</label>
               <div class="relative">
                 <select id="collaborationType" name="collaborationType" required class="field field-select">
-                  <option value="" disabled selected>Selecciona una opción</option>
-                  <option value="investigacion">Investigación conjunta</option>
-                  <option value="datos">Intercambio de datos</option>
-                  <option value="financiamiento">Financiamiento</option>
-                  <option value="difusion">Difusión y comunidad</option>
-                  <option value="otro">Otro</option>
+                  <option value="" disabled selected data-i18n="form.typePh">Selecciona una opción</option>
+                  <option value="investigacion" data-i18n="form.opt.investigacion">Investigación conjunta</option>
+                  <option value="datos" data-i18n="form.opt.datos">Intercambio de datos</option>
+                  <option value="financiamiento" data-i18n="form.opt.financiamiento">Financiamiento</option>
+                  <option value="difusion" data-i18n="form.opt.difusion">Difusión y comunidad</option>
+                  <option value="otro" data-i18n="form.opt.otro">Otro</option>
                 </select>
                 <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </div>
             </div>
 
             <div>
-              <p class="field-label">Material de respaldo <span class="text-ink-faint">(opcional)</span></p>
-              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Subir material de respaldo" aria-describedby="dropzone-hint">
+              <p class="field-label"><span data-i18n="form.file">Material de respaldo</span> <span class="text-ink-faint" data-i18n="form.optional">(opcional)</span></p>
+              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Subir material de respaldo" data-i18n-attr="aria-label:form.fileAria" aria-describedby="dropzone-hint">
                 <input id="file-input" name="file" type="file" class="sr-only" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
                 <div class="dropzone-prompt">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="text-neon" aria-hidden="true">
                     <path d="M12 16V4M12 4l-4 4M12 4l4 4"/>
                     <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
                   </svg>
-                  <p class="mt-3 text-sm text-ink-soft">
-                    Arrastra un archivo aquí o <span class="text-neon underline underline-offset-4 decoration-neon/40">haz clic para subirlo</span>
-                  </p>
-                  <p id="dropzone-hint" class="mt-1.5 font-mono text-[11px] text-ink-faint">PDF · DOC · PNG · JPG — máx. 10 MB</p>
+                  <p class="mt-3 text-sm text-ink-soft" data-i18n-html="form.drop"></p>
+                  <p id="dropzone-hint" class="mt-1.5 font-mono text-[11px] text-ink-faint" data-i18n="form.dropHint">PDF · DOC · PNG · JPG — máx. 10 MB</p>
                 </div>
 
                 <div id="dropzone-file" class="dropzone-file hidden">
                   <span id="dropzone-file-name" class="truncate font-mono text-[13px]"></span>
-                  <button type="button" id="dropzone-remove" class="text-ink-muted hover:text-white transition-colors" aria-label="Quitar archivo">
+                  <button type="button" id="dropzone-remove" class="text-ink-muted hover:text-white transition-colors" aria-label="Quitar archivo" data-i18n-attr="aria-label:form.removeFile">
                     ✕
                   </button>
                 </div>
@@ -387,11 +373,11 @@
             <label class="flex items-start gap-3 text-sm text-ink-muted cursor-pointer">
               <input id="termsAccepted" name="termsAccepted" type="checkbox" required
                      class="mt-0.5 h-4 w-4 rounded border-line bg-void accent-neon" />
-              <span>Acepto los términos de colaboración y el tratamiento de mis datos.</span>
+              <span data-i18n="form.terms">Acepto los términos de colaboración y el tratamiento de mis datos.</span>
             </label>
 
             <button type="submit" class="btn btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed">
-              <span class="btn-label">Enviar solicitud</span>
+              <span class="btn-label" data-i18n="form.submit">Enviar solicitud</span>
             </button>
 
             <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
@@ -405,7 +391,7 @@
   <div id="pin-modal" class="pin-modal" aria-hidden="true">
     <div id="pin-modal-backdrop" class="pin-modal-backdrop"></div>
     <div class="pin-modal-panel" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
-      <button type="button" id="pin-modal-close" class="pin-modal-close" aria-label="Cerrar">✕</button>
+      <button type="button" id="pin-modal-close" class="pin-modal-close" aria-label="Cerrar" data-i18n-attr="aria-label:modal.close">✕</button>
       <img id="pin-modal-photo" alt="" class="pin-modal-photo" decoding="async" />
       <div class="p-6 sm:p-8">
         <p id="pin-modal-location" class="font-mono text-xs uppercase tracking-[0.12em] text-neon"></p>
@@ -422,30 +408,29 @@
         <a href="#top" class="font-display font-bold text-[17px] tracking-tight text-white">
           RETARDINAS<span class="text-neon">Q</span>
         </a>
-        <p class="mt-3 max-w-xs text-sm text-ink-muted leading-relaxed">
-          Biología de los tardígrados aplicada a la biotecnología, la medicina y el clima.
-        </p>
+        <p class="mt-3 max-w-xs text-sm text-ink-muted leading-relaxed" data-i18n="footer.tagline"></p>
+        <p class="footer-badge mt-5"><span class="status-dot"></span><span data-i18n="footer.about">Proyecto creado por dos estudiantes, sin ánimo de lucro.</span></p>
       </div>
       <div>
-        <p class="footer-head">Explorar</p>
+        <p class="footer-head" data-i18n="footer.explore">Explorar</p>
         <ul class="footer-list">
-          <li><a href="#impacto">Impacto</a></li>
-          <li><a href="#metodo">Método</a></li>
-          <li><a href="#mapa">Alcance</a></li>
+          <li><a href="#impacto" data-i18n="nav.impacto">Impacto</a></li>
+          <li><a href="#metodo" data-i18n="nav.metodo">Método</a></li>
+          <li><a href="#mapa" data-i18n="nav.mapa">Mapa</a></li>
         </ul>
       </div>
       <div>
-        <p class="footer-head">Participar</p>
+        <p class="footer-head" data-i18n="footer.participate">Participar</p>
         <ul class="footer-list">
-          <li><a href="#colaborar">Colaborar</a></li>
-          <li><a href="#colaborar">Investigación</a></li>
+          <li><a href="#colaborar" data-i18n="footer.collab">Colaborar</a></li>
+          <li><a href="#colaborar" data-i18n="footer.write">Escríbenos</a></li>
         </ul>
       </div>
     </div>
     <div class="border-t border-line">
       <div class="mx-auto max-w-page px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 font-mono text-[11px] text-ink-faint">
-        <p>&copy; <span id="year"></span> RetardinasQ. Todos los derechos reservados.</p>
-        <p class="flex items-center gap-2"><span class="status-dot"></span>retardinasq.org</p>
+        <p>&copy; <span id="year"></span> <span data-i18n="footer.rights">RetardinasQ · Proyecto estudiantil sin ánimo de lucro.</span></p>
+        <p data-i18n="footer.dev">Web desarrollada por Yesid Moreno — Morpe</p>
       </div>
     </div>
   </footer>
@@ -454,13 +439,13 @@
   <div class="chat-widget">
     <div id="chat-nanobots" class="chat-nanobots" aria-hidden="true"></div>
 
-    <div id="chat-window" class="chat-window hidden" role="dialog" aria-label="Asistente RetardinasQ" aria-hidden="true">
+    <div id="chat-window" class="chat-window hidden" role="dialog" aria-label="Asistente RetardinasQ" data-i18n-attr="aria-label:chat.title" aria-hidden="true">
       <header class="chat-header">
         <div class="chat-header-title">
           <span class="chat-status-dot" aria-hidden="true"></span>
-          Asistente RetardinasQ
+          <span data-i18n="chat.title">Asistente RetardinasQ</span>
         </div>
-        <button type="button" id="chat-minimize" class="chat-icon-btn" aria-label="Minimizar chat">
+        <button type="button" id="chat-minimize" class="chat-icon-btn" aria-label="Minimizar chat" data-i18n-attr="aria-label:chat.minimize">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M5 12h14"/>
           </svg>
@@ -470,8 +455,8 @@
       <div id="chat-messages" class="chat-messages" data-lenis-prevent aria-live="polite"></div>
 
       <form id="chat-form" class="chat-form">
-        <input id="chat-input" type="text" placeholder="Escribe tu mensaje…" autocomplete="off" aria-label="Mensaje para el asistente" />
-        <button type="submit" class="chat-send" aria-label="Enviar mensaje">
+        <input id="chat-input" type="text" placeholder="Escribe tu mensaje…" autocomplete="off" aria-label="Mensaje para el asistente" data-i18n-attr="placeholder:chat.placeholder;aria-label:chat.inputAria" />
+        <button type="submit" class="chat-send" aria-label="Enviar mensaje" data-i18n-attr="aria-label:chat.send">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 2 11 13"/>
             <path d="M22 2 15 22l-4-9-9-4Z"/>
@@ -480,7 +465,7 @@
       </form>
     </div>
 
-    <button type="button" id="chat-toggle" class="chat-toggle" aria-label="Abrir asistente virtual" aria-expanded="false">
+    <button type="button" id="chat-toggle" class="chat-toggle" aria-label="Abrir asistente virtual" data-i18n-attr="aria-label:chat.open" aria-expanded="false">
       <span class="chat-toggle-pulse" aria-hidden="true"></span>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
         <path d="M12 3a5 5 0 0 0-5 5v1.3A4 4 0 0 0 4 13v3a4 4 0 0 0 4 4h.5"/>
