@@ -961,21 +961,6 @@ select:focus-visible,
   transition-duration: 0.45s, 0.6s;
 }
 
-.pin-modal-photo {
-  width: 100%;
-  height: 12rem;
-  object-fit: cover;
-  border-bottom: 1px solid var(--line);
-  background: #0b100d;
-  opacity: 0;
-  transform: scale(1.04);
-  transition: opacity 0.6s ease-out, transform 1.2s var(--ease-out);
-}
-.pin-modal-photo.is-loaded {
-  opacity: 1;
-  transform: none;
-}
-
 .pin-modal-close {
   position: absolute;
   top: 0.75rem;
@@ -1006,63 +991,9 @@ select:focus-visible,
 /* =========================================================
    Zona de arrastrar y soltar
    ========================================================= */
-.dropzone {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 1.75rem 1.25rem;
-  border-radius: 6px;
-  border: 1px dashed var(--line-strong);
-  background: var(--void);
-  cursor: pointer;
-  transition: border-color 0.3s ease-out, background 0.3s ease-out, transform 0.4s var(--ease-out);
-}
-.dropzone-prompt svg { transition: transform 0.5s var(--ease-spring); }
-@media (hover: hover) {
-  .dropzone:hover .dropzone-prompt svg { transform: translate3d(0, -3px, 0); }
-}
-.dropzone.is-dragover .dropzone-prompt svg { transform: translate3d(0, -5px, 0) scale(1.1); }
-.dropzone.is-dragover { transform: scale(1.01); }
-.dropzone-file:not(.hidden) { animation: pop-in 0.45s var(--ease-out); }
 @keyframes pop-in {
   from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
   to   { opacity: 1; transform: none; }
-}
-
-.dropzone:hover,
-.dropzone:focus-visible {
-  border-color: rgba(59, 255, 140, 0.45);
-}
-
-.dropzone.is-dragover {
-  border-color: var(--neon);
-  background: rgba(59, 255, 140, 0.05);
-}
-
-.dropzone.has-file {
-  padding: 0.75rem;
-}
-
-.dropzone.has-file .dropzone-prompt {
-  display: none;
-}
-
-.dropzone-file {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  color: var(--ink);
-  border-radius: 6px;
-  padding: 0.25rem 0.5rem;
-}
-
-.dropzone-file.hidden {
-  display: none;
 }
 
 /* =========================================================
@@ -1481,79 +1412,6 @@ select:focus-visible,
 /* =========================================================
    Toasts
    ========================================================= */
-.toast-container {
-  position: fixed;
-  top: 5rem;
-  right: 1.25rem;
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  max-width: min(22rem, calc(100vw - 2rem));
-}
-
-.toast {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  padding: 0.75rem 0.9rem;
-  border-radius: 10px;
-  border: 1px solid var(--line-strong);
-  background: rgba(8, 11, 9, 0.94);
-  backdrop-filter: blur(16px);
-  opacity: 0;
-  transform: translate3d(24px, 0, 0) scale(0.97);
-  transition: opacity 0.35s ease-out, transform 0.55s var(--ease-out);
-}
-
-.toast.is-visible {
-  opacity: 1;
-  transform: translateX(0);
-}
-
-.toast.is-leaving {
-  opacity: 0;
-  transform: translate3d(24px, 0, 0) scale(0.97);
-  transition-duration: 0.25s, 0.35s;
-}
-
-.toast-icon {
-  flex-shrink: 0;
-  margin-top: 0.35rem;
-  height: 0.4rem;
-  width: 0.4rem;
-  border-radius: 9999px;
-}
-
-.toast-success .toast-icon { background: #3bff8c; box-shadow: 0 0 8px rgba(59, 255, 140, 0.8); }
-.toast-error   .toast-icon { background: #ff5c5c; box-shadow: 0 0 8px rgba(255, 92, 92, 0.8); }
-.toast-info    .toast-icon { background: #7dd3fc; box-shadow: 0 0 8px rgba(125, 211, 252, 0.8); }
-
-.toast-message {
-  flex: 1;
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  color: var(--ink);
-}
-
-.toast-close {
-  flex-shrink: 0;
-  color: var(--ink-faint);
-  font-size: 0.7rem;
-  line-height: 1;
-  padding: 0.2rem;
-  transition: color 0.15s ease;
-}
-
-.toast-close:hover {
-  color: #fff;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .toast {
-    transition: none;
-  }
-}
 
 /* =========================================================
    Hero a pantalla completa (svh evita saltos con la barra del celular)
@@ -1674,7 +1532,7 @@ select:focus-visible,
 }
 
 /* =========================================================
-   Celular: chat y toasts con márgenes cómodos
+   Celular: chat con márgenes cómodos
    ========================================================= */
 @media (max-width: 639px) {
   .chat-widget { right: 1rem; bottom: 1rem; }
@@ -1685,7 +1543,6 @@ select:focus-visible,
     bottom: 5rem;
     height: min(30rem, 72svh);
   }
-  .toast-container { right: 0.75rem; left: 0.75rem; max-width: none; }
   .globe-hint { left: 0.6rem; right: 0.6rem; bottom: 0.6rem; }
 }
 
@@ -1756,3 +1613,11 @@ html.tc-typing .tc-dot { opacity: 0; }
 
 .nav-join { display: none; }
 @media (min-width: 640px) { .nav-join { display: inline-flex; } }
+
+/* ---------- Añadidos al abrir el código ---------- */
+.field-area { height: auto; min-height: 140px; padding-block: 12px; resize: vertical; line-height: 1.5; }
+.pin-source { display: inline-block; margin-top: 20px; color: #3BFF8C; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
+.footer-credits { font-size: 12px; color: #8E9692; }
+.footer-credits a { text-decoration: underline; text-underline-offset: 3px; }
+/* En el celular el botón de preguntas no debe tapar el formulario. */
+@media (max-width: 767px) { .form-in-view .chat-toggle:not(.is-open) { opacity: 0; pointer-events: none; visibility: hidden; } }

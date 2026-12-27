@@ -6,6 +6,10 @@
   <title>RetardinasQ — Resiliencia sin límites</title>
   <meta name="description" content="RetardinasQ es un proyecto creado por dos estudiantes, sin ánimo de lucro, que divulga la biología de los tardígrados." />
   <meta name="theme-color" content="#050706" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="RetardinasQ" />
+  <meta property="og:description" content="Lo que resiste un tardígrado, con sus fuentes. En español e inglés." />
+  <meta property="og:image" content="https://theparkoursim-wq.github.io/retardinasq-front/cover.jpg" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,9 +32,6 @@
       <div class="loader-bar"><div id="loader-bar-fill" class="loader-bar-fill"></div></div>
     </div>
   </div>
-
-  <!-- TOASTS: notificaciones flotantes (dropzone + formulario) -->
-  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- barra de progreso de lectura -->
   <div class="scroll-progress" aria-hidden="true"><span id="scroll-progress-bar"></span></div>
@@ -275,7 +276,7 @@
 
           <dl class="stats" data-reveal data-stagger>
             <div class="stat">
-              <dt data-i18n="stat.1">puntos en el mapa</dt>
+              <dt data-i18n="stat.1">temas en el mapa</dt>
               <dd data-count="9">9</dd>
             </div>
             <div class="stat">
@@ -313,26 +314,6 @@
 
         <div class="form-card" data-reveal>
           <form id="colaborador-form" class="space-y-5" novalidate data-reveal data-stagger>
-            <div class="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label for="fullName" class="field-label" data-i18n="form.name">Nombre completo</label>
-                <input id="fullName" name="fullName" type="text" required autocomplete="name"
-                       class="field" placeholder="Ej. Ana Torres" data-i18n-attr="placeholder:form.namePh" />
-              </div>
-
-              <div>
-                <label for="email" class="field-label" data-i18n="form.email">Correo electrónico</label>
-                <input id="email" name="email" type="email" required autocomplete="email"
-                       class="field" placeholder="ana@correo.com" data-i18n-attr="placeholder:form.emailPh" />
-              </div>
-            </div>
-
-            <div>
-              <label for="institution" class="field-label" data-i18n="form.inst">Institución o colegio</label>
-              <input id="institution" name="institution" type="text" required autocomplete="organization"
-                     class="field" placeholder="Universidad, colegio u organización" data-i18n-attr="placeholder:form.instPh" />
-            </div>
-
             <div>
               <label for="collaborationType" class="field-label" data-i18n="form.type">Tipo de colaboración</label>
               <div class="relative">
@@ -349,32 +330,16 @@
             </div>
 
             <div>
-              <p class="field-label"><span data-i18n="form.file">Material de respaldo</span> <span class="text-ink-faint" data-i18n="form.optional">(opcional)</span></p>
-              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Subir material de respaldo" data-i18n-attr="aria-label:form.fileAria" aria-describedby="dropzone-hint">
-                <input id="file-input" name="file" type="file" class="sr-only" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
-                <div class="dropzone-prompt">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="text-neon" aria-hidden="true">
-                    <path d="M12 16V4M12 4l-4 4M12 4l4 4"/>
-                    <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-                  </svg>
-                  <p class="mt-3 text-sm text-ink-soft" data-i18n-html="form.drop"></p>
-                  <p id="dropzone-hint" class="mt-1.5 font-mono text-[11px] text-ink-faint" data-i18n="form.dropHint">PDF · DOC · PNG · JPG — máx. 10 MB</p>
-                </div>
-
-                <div id="dropzone-file" class="dropzone-file hidden">
-                  <span id="dropzone-file-name" class="truncate font-mono text-[13px]"></span>
-                  <button type="button" id="dropzone-remove" class="text-ink-muted hover:text-white transition-colors" aria-label="Quitar archivo" data-i18n-attr="aria-label:form.removeFile">
-                    ✕
-                  </button>
-                </div>
-              </div>
+              <label for="idea" class="field-label" data-i18n="form.title">Tu idea en una frase</label>
+              <input id="idea" name="idea" type="text" required maxlength="120" class="field" data-i18n-attr="placeholder:form.titlePh" />
             </div>
 
-            <label class="flex items-start gap-3 text-sm text-ink-muted cursor-pointer">
-              <input id="termsAccepted" name="termsAccepted" type="checkbox" required
-                     class="mt-0.5 h-4 w-4 rounded border-line bg-void accent-neon" />
-              <span data-i18n="form.terms">Acepto los términos de colaboración y el tratamiento de mis datos.</span>
-            </label>
+            <div>
+              <label for="details" class="field-label" data-i18n="form.message">Detalles</label>
+              <textarea id="details" name="details" required rows="6" maxlength="3000" class="field field-area" data-i18n-attr="placeholder:form.messagePh"></textarea>
+            </div>
+
+            <p class="text-sm text-ink-muted" data-i18n="form.public">Será público y necesitas una cuenta de GitHub.</p>
 
             <button type="submit" class="btn btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed">
               <span class="btn-label" data-i18n="form.submit">Enviar solicitud</span>
@@ -392,12 +357,11 @@
     <div id="pin-modal-backdrop" class="pin-modal-backdrop"></div>
     <div class="pin-modal-panel" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
       <button type="button" id="pin-modal-close" class="pin-modal-close" aria-label="Cerrar" data-i18n-attr="aria-label:modal.close">✕</button>
-      <img id="pin-modal-photo" alt="" class="pin-modal-photo" decoding="async" />
       <div class="p-6 sm:p-8">
         <p id="pin-modal-location" class="font-mono text-xs uppercase tracking-[0.12em] text-neon"></p>
         <h3 id="pin-modal-title" class="mt-2 font-display font-medium tracking-[-0.03em] text-2xl text-white"></h3>
-        <p id="pin-modal-researcher" class="mt-1 text-sm text-ink-muted"></p>
         <p id="pin-modal-description" class="mt-5 pt-5 border-t border-line text-ink-soft leading-relaxed"></p>
+        <a id="pin-modal-source" class="pin-source" target="_blank" rel="noopener"></a>
       </div>
     </div>
   </div>
@@ -423,7 +387,7 @@
         <p class="footer-head" data-i18n="footer.participate">Participar</p>
         <ul class="footer-list">
           <li><a href="#colaborar" data-i18n="footer.collab">Colaborar</a></li>
-          <li><a href="#colaborar" data-i18n="footer.write">Escríbenos</a></li>
+          <li><a href="https://github.com/theparkoursim-wq/retardinasq-front" data-i18n="footer.write">Ver el código</a></li>
         </ul>
       </div>
     </div>
@@ -432,6 +396,7 @@
         <p>&copy; <span id="year"></span> <span data-i18n="footer.rights">RetardinasQ · Proyecto estudiantil sin ánimo de lucro.</span></p>
         <p data-i18n="footer.dev">Web desarrollada por Yesid Moreno — Morpe</p>
       </div>
+      <p class="footer-credits mx-auto max-w-page px-6 pb-6" data-i18n-html="footer.credits"></p>
     </div>
   </footer>
 

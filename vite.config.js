@@ -1,18 +1,15 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  root: '.',
-  publicDir: 'public',
-  server: {
-    port: 5173,
-  },
+  // Rutas relativas: funciona en la raíz de un dominio y en GitHub Pages.
+  base: './',
   build: {
-    outDir: 'dist',
     assetsInlineLimit: 0,
-    // three.js va en su propio archivo: cambia poco y el navegador lo deja en caché
-    rollupOptions: {
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
       output: {
-        manualChunks: { three: ['three'] },
+        // three.js va en su propio archivo: cambia poco y el navegador lo deja en caché
+        codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] },
       },
     },
   },

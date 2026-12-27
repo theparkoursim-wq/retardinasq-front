@@ -20,7 +20,7 @@ export default {
           DEFAULT: '#F2F5F3',
           soft: '#C9CFCB',
           muted: '#8E9692',
-          faint: '#5D6561',
+          faint: '#7F8984',
         },
         // líneas finas que separan cada capa (en vez de sombras)
         line: {

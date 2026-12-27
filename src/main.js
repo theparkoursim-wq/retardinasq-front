@@ -7,6 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import Lenis from 'lenis';
+import { findAnswer } from './answers.js';
 import { t, getLang, setLang, onLangChange, applyTranslations } from './i18n.js';
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -174,7 +175,7 @@ function initHeroScene() {
   };
 
   createGLTFLoader().load(
-    '/models/tardigrade.glb',
+    `${import.meta.env.BASE_URL}models/tardigrade.glb`,
     (gltf) => {
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
@@ -342,18 +343,18 @@ function buildParticleField() {
    2. MAPA DE DATOS — globo 3D interactivo con pines clicables
    ========================================================= */
 
-// Puntos de referencia pública (no son convenios): los textos viven en i18n.js.
+// Un tema por punto. La ciudad es ilustrativa; los textos viven en i18n.js.
 const PIN_DATA = [
   { id: 'bogota', lat: 4.71, lon: -74.07 },
-  { id: 'cdmx', lat: 19.43, lon: -99.13 },
-  { id: 'saopaulo', lat: -23.55, lon: -46.63 },
-  { id: 'londres', lat: 51.51, lon: -0.13 },
-  { id: 'berlin', lat: 52.52, lon: 13.40 },
+  { id: 'cdmx', lat: 19.43, lon: -99.13, source: ['Hibshman et al., 2020', 'https://doi.org/10.3389/fphys.2020.592016'] },
+  { id: 'saopaulo', lat: -23.55, lon: -46.63, source: ['Neves et al., 2020', 'https://doi.org/10.1038/s41598-019-56965-z'] },
+  { id: 'londres', lat: 51.51, lon: -0.13, source: ['Horikawa et al., 2006', 'https://doi.org/10.1080/09553000600972956'] },
+  { id: 'berlin', lat: 52.52, lon: 13.40, source: ['Hibshman et al., 2020', 'https://doi.org/10.3389/fphys.2020.592016'] },
   { id: 'nairobi', lat: -1.29, lon: 36.82 },
-  { id: 'delhi', lat: 28.61, lon: 77.21 },
-  { id: 'tokio', lat: 35.68, lon: 139.69 },
-  { id: 'sidney', lat: -33.87, lon: 151.21 },
-].map((pin) => ({ ...pin, photo: `https://picsum.photos/seed/retardinasq-${pin.id}/480/320` }));
+  { id: 'delhi', lat: 28.61, lon: 77.21, source: ['Arakawa, 2022', 'https://doi.org/10.1146/annurev-animal-021419-083711'] },
+  { id: 'tokio', lat: 35.68, lon: 139.69, source: ['Hashimoto et al., 2016', 'https://doi.org/10.1038/ncomms12808'] },
+  { id: 'sidney', lat: -33.87, lon: 151.21, source: ['Degma & Guidetti', 'https://iris.unimore.it/handle/11380/1178608'] },
+];
 const pinText = (id, field) => t(`pin.${id}.${field}`);
 
 // Si los pines no caen sobre los continentes, ajusta este offset (grados).
@@ -492,7 +493,7 @@ function initGlobeScene() {
       panel.classList.remove('is-loading');
     };
     createGLTFLoader().load(
-      '/models/globe.glb',
+      `${import.meta.env.BASE_URL}models/globe.glb`,
       (gltf) => {
         const model = gltf.scene;
         // el mayor lado de la caja es el diámetro real (getBoundingSphere
@@ -734,10 +735,9 @@ function initPinModal() {
 
   const backdrop = document.getElementById('pin-modal-backdrop');
   const closeBtn = document.getElementById('pin-modal-close');
-  const photoEl = document.getElementById('pin-modal-photo');
   const locationEl = document.getElementById('pin-modal-location');
   const titleEl = document.getElementById('pin-modal-title');
-  const researcherEl = document.getElementById('pin-modal-researcher');
+  const sourceEl = document.getElementById('pin-modal-source');
   const descriptionEl = document.getElementById('pin-modal-description');
 
   let lastFocused = null;
@@ -746,22 +746,19 @@ function initPinModal() {
 
   function fillText() {
     if (!currentPin) return;
-    photoEl.alt = pinText(currentPin, 'title');
     locationEl.textContent = pinText(currentPin, 'location');
     titleEl.textContent = pinText(currentPin, 'title');
-    researcherEl.textContent = t('pin.note');
+    const { source } = PIN_DATA.find((p) => p.id === currentPin);
+    sourceEl.textContent = source ? t('pin.note', { name: source[0] }) : t('pin.nosource');
+    sourceEl.href = source ? source[1] : issueUrl(pinText(currentPin, 'title'), '', 'datos');
     descriptionEl.textContent = pinText(currentPin, 'desc');
   }
   onLangChange(fillText);
-
-  photoEl.addEventListener('load', () => photoEl.classList.add('is-loaded'));
 
   window.__openPinModal = (pinId) => {
     const pin = PIN_DATA.find((p) => p.id === pinId);
     if (!pin) return;
 
-    photoEl.classList.remove('is-loaded');
-    photoEl.src = pin.photo;
     currentPin = pin.id;
     fillText();
 
@@ -1008,206 +1005,50 @@ function initMicroInteractions() {
 }
 
 /* =========================================================
-   6. FORMULARIO — toasts, drag & drop + POST a la API
+   6. FORMULARIO — prepara una propuesta pública en GitHub
    ========================================================= */
+// Sin servidor: no se guarda ni se envía nada desde aquí. La persona revisa el
+// texto en GitHub y decide si lo publica.
+const REPO = 'https://github.com/theparkoursim-wq/retardinasq-front';
 
-// Construido con DOM API (no innerHTML) para que un nombre de archivo con
-// caracteres especiales nunca se interprete como HTML.
-function showToast(message, variant = 'info', duration = 4500) {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
-
-  const toast = document.createElement('div');
-  toast.className = `toast toast-${variant}`;
-  toast.setAttribute('role', 'status');
-
-  const icon = document.createElement('span');
-  icon.className = 'toast-icon';
-  icon.setAttribute('aria-hidden', 'true');
-  const text = document.createElement('span');
-  text.className = 'toast-message';
-  text.textContent = message;
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'toast-close';
-  closeBtn.setAttribute('aria-label', t('toast.close'));
-  closeBtn.textContent = '✕';
-
-  toast.append(icon, text, closeBtn);
-  container.appendChild(toast);
-  requestAnimationFrame(() => requestAnimationFrame(() => toast.classList.add('is-visible')));
-
-  let dismissed = false;
-  function dismiss() {
-    if (dismissed) return;
-    dismissed = true;
-    clearTimeout(timer);
-    toast.classList.remove('is-visible');
-    toast.classList.add('is-leaving');
-    toast.addEventListener('transitionend', () => toast.remove(), { once: true });
-    setTimeout(() => toast.remove(), 600);
-  }
-  const timer = setTimeout(dismiss, duration);
-  closeBtn.addEventListener('click', dismiss);
-}
-
-function initDropzone() {
-  const dropzone = document.getElementById('dropzone');
-  if (!dropzone) return;
-
-  const fileInput = document.getElementById('file-input');
-  const fileRow = document.getElementById('dropzone-file');
-  const fileNameEl = document.getElementById('dropzone-file-name');
-  const removeBtn = document.getElementById('dropzone-remove');
-
-  const MAX_SIZE_BYTES = 10 * 1024 * 1024;
-  const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg'];
-  const isValid = (file) =>
-    ALLOWED_EXTENSIONS.includes(file.name.split('.').pop().toLowerCase()) && file.size <= MAX_SIZE_BYTES;
-
-  function showFile(file) {
-    fileNameEl.textContent = file.name;
-    dropzone.classList.add('has-file');
-    fileRow.classList.remove('hidden');
-  }
-
-  function clearFile() {
-    fileInput.value = '';
-    dropzone.classList.remove('has-file');
-    fileRow.classList.add('hidden');
-  }
-
-  // "accept" solo filtra el selector nativo — validamos aquí en los dos casos.
-  function acceptFile(file) {
-    const extension = file.name.split('.').pop().toLowerCase();
-    if (!ALLOWED_EXTENSIONS.includes(extension)) {
-      showToast(t('toast.badFormat'), 'error');
-      dropzone.classList.add('is-shake');
-      return;
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      showToast(t('toast.tooBig', { name: file.name }), 'error');
-      dropzone.classList.add('is-shake');
-      return;
-    }
-    showFile(file);
-    showToast(t('toast.fileReady', { name: file.name }), 'success');
-  }
-  dropzone.addEventListener('animationend', () => dropzone.classList.remove('is-shake'));
-
-  dropzone.addEventListener('click', (e) => {
-    if (removeBtn.contains(e.target)) return;
-    fileInput.click();
-  });
-  dropzone.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      fileInput.click();
-    }
-  });
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files[0];
-    if (!file) return;
-    if (!isValid(file)) fileInput.value = '';
-    acceptFile(file);
-  });
-
-  ['dragenter', 'dragover'].forEach((evt) => {
-    dropzone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      dropzone.classList.add('is-dragover');
-    });
-  });
-  ['dragleave', 'dragend'].forEach((evt) => {
-    dropzone.addEventListener(evt, (e) => {
-      // dragleave también salta al pasar sobre un hijo; ignoramos esos
-      if (evt === 'dragleave' && dropzone.contains(e.relatedTarget)) return;
-      dropzone.classList.remove('is-dragover');
-    });
-  });
-  dropzone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropzone.classList.remove('is-dragover');
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
-    // solo asignamos al input real cuando el archivo es válido
-    if (isValid(file)) fileInput.files = e.dataTransfer.files;
-    acceptFile(file);
-  });
-
-  removeBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    clearFile();
-  });
-
-  window.__resetDropzone = clearFile;
+function issueUrl(title, body, type) {
+  const params = new URLSearchParams({ title: `[${t(`form.opt.${type}`)}] ${title}`, body });
+  return `${REPO}/issues/new?${params}`;
 }
 
 function initCollaboratorForm() {
   const form = document.getElementById('colaborador-form');
   if (!form) return;
-
   const statusEl = document.getElementById('form-status');
-  const submitBtn = form.querySelector('button[type="submit"]');
-  const submitLabel = submitBtn.querySelector('.btn-label') || submitBtn;
-  const API_URL = 'http://localhost:3000/api/v1/colaboradores';
 
-  form.addEventListener('submit', async (event) => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
+    const type = form.collaborationType.value;
+    const idea = form.idea.value.trim();
+    const details = form.details.value.trim();
 
-    // El backend solo define estos 5 campos como JSON; el archivo del
-    // dropzone no viaja (haría falta un endpoint multipart/form-data).
-    const payload = {
-      fullName: form.fullName.value.trim(),
-      email: form.email.value.trim(),
-      institution: form.institution.value.trim(),
-      collaborationType: form.collaborationType.value,
-      termsAccepted: form.termsAccepted.checked,
-    };
-
-    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email);
-    if (!payload.fullName || !emailOk || !payload.institution || !payload.collaborationType || !payload.termsAccepted) {
-      statusEl.textContent = !emailOk && payload.email ? t('form.errEmail') : t('form.errFields');
+    const missing = [[type, form.collaborationType], [idea, form.idea], [details, form.details]].find(([v]) => !v);
+    if (missing) {
+      statusEl.textContent = t('form.errFields');
       statusEl.className = 'form-status is-error';
       form.classList.remove('is-shake');
       void form.offsetWidth; // reinicia la animación
       form.classList.add('is-shake');
+      missing[1].focus();
       return;
     }
-
-    submitBtn.disabled = true;
-    submitBtn.classList.add('is-loading');
-    submitLabel.textContent = t('form.sending');
-    statusEl.textContent = '';
-
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) throw new Error(`Respuesta ${response.status}`);
-
-      statusEl.textContent = t('form.ok');
-      statusEl.className = 'form-status is-success';
-      showToast(t('toast.ok'), 'success');
-      form.reset();
-      if (window.__resetDropzone) window.__resetDropzone();
-    } catch {
-      statusEl.textContent = t('form.fail');
-      statusEl.className = 'form-status is-error';
-      showToast(t('toast.fail'), 'error');
-    } finally {
-      submitBtn.disabled = false;
-      submitBtn.classList.remove('is-loading');
-      submitLabel.textContent = t('form.submit');
-    }
+    window.open(issueUrl(idea, details, type), '_blank', 'noopener');
+    statusEl.textContent = t('form.ok');
+    statusEl.className = 'form-status is-success';
   });
   form.addEventListener('animationend', () => form.classList.remove('is-shake'));
+  new IntersectionObserver(([entry]) => {
+    document.documentElement.classList.toggle('form-in-view', entry.isIntersecting);
+  }).observe(form);
 }
 
 /* =========================================================
-   7. CHATBOT FLOTANTE — asistente virtual con apertura "nanobots"
+   7. PREGUNTAS — busca entre las respuestas de la página
    ========================================================= */
 function initChatWidget() {
   const toggleBtn = document.getElementById('chat-toggle');
@@ -1245,17 +1086,12 @@ function initChatWidget() {
     document.getElementById('chat-typing-indicator')?.remove();
   }
 
-  // Respuestas de ejemplo — sustituye handleUserMessage() por tu backend/LLM.
-  const CANNED_REPLIES = ['chat.reply1', 'chat.reply2', 'chat.reply3'];
-  let replyIndex = 0;
-
-  function handleUserMessage() {
+  function handleUserMessage(text) {
     showTyping();
     setTimeout(() => {
       hideTyping();
-      addBubble(t(CANNED_REPLIES[replyIndex % CANNED_REPLIES.length]), 'bot');
-      replyIndex += 1;
-    }, 900 + Math.random() * 500);
+      addBubble(t(findAnswer(text)), 'bot');
+    }, prefersReducedMotion ? 0 : 450);
   }
 
   // Los nanobots viajan con transform (en GPU) en vez de animar left/top.
@@ -1537,7 +1373,6 @@ initHeroScene();
 initGlobeScene();
 initPinModal();
 initMicroInteractions();
-initDropzone();
 initCollaboratorForm();
 initChatWidget();
 initLanguageSwitch();
