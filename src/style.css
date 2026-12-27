@@ -1621,3 +1621,11 @@ html.tc-typing .tc-dot { opacity: 0; }
 .footer-credits a { text-decoration: underline; text-underline-offset: 3px; }
 /* En el celular el botón de preguntas no debe tapar el formulario. */
 @media (max-width: 767px) { .form-in-view .chat-toggle:not(.is-open) { opacity: 0; pointer-events: none; visibility: hidden; } }
+/* Pantallas bajas (portátiles): la franja de datos no debe tapar los botones. */
+@media (min-width: 768px) and (max-height: 820px) {
+  .hero { height: auto; min-height: 100svh; }
+  .hero-content { height: auto; min-height: 100svh; padding-top: 88px; padding-bottom: 124px; }
+  .hero-content .hero-title { margin-top: 20px; font-size: clamp(3rem, 12vh, 6rem); }
+  .hero-content .mt-7 { margin-top: 16px; }
+  .hero-content .mt-10 { margin-top: 24px; }
+}
